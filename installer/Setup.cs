@@ -127,7 +127,7 @@ namespace ShotCopySetup
                 k.SetValue("InstallLocation", InstallDir);
                 k.SetValue("UninstallString", "\"" + UninstallerPath + "\" /uninstall");
                 k.SetValue("QuietUninstallString", "\"" + UninstallerPath + "\" /uninstall /quiet");
-                k.SetValue("URLInfoAbout", "https://github.com/karukaze/ShotCopy");
+                k.SetValue("URLInfoAbout", "https://karukaze.github.io/ShotCopy/");   // 紹介ページ（そこから GitHub にも行ける）
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                 try { k.SetValue("EstimatedSize", (int)Math.Max(1, new FileInfo(ExePath).Length / 1024), RegistryValueKind.DWord); } catch { }

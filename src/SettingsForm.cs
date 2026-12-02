@@ -377,6 +377,7 @@ namespace ShotCopy
             var links = new FlowLayoutPanel();
             links.AutoSize = true; links.WrapContents = false; links.Margin = new Padding(0);
             links.Controls.Add(MakeLink("使い方", delegate { AppIcon.OpenHelp(); }));
+            links.Controls.Add(MakeLink("紹介ページ", delegate { AppIcon.OpenUrl(AppIcon.IntroUrl); }));
             links.Controls.Add(MakeLink("GitHub のページ", delegate { AppIcon.OpenUrl(AppIcon.RepoUrl); }));
             links.Controls.Add(MakeLink("新しい版を見る", delegate { AppIcon.OpenUrl(AppIcon.ReleasesUrl); }));
             if (AppIcon.SponsorUrl.Length > 0) links.Controls.Add(MakeLink("応援する", delegate { AppIcon.OpenUrl(AppIcon.SponsorUrl); }));

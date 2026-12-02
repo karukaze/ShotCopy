@@ -419,22 +419,24 @@ namespace ShotCopy
     // ホイール・ドラッグ・キーで全体を見られる。ボタンの名前とキーは「コピーして閉じる ▾」の一覧と同じ
     class ScrollPreviewForm : Form
     {
-        public enum Choice { Cancel, Copy, CopyAndSave, Edit }
+        public enum Choice { Cancel, Copy, CopyAndSave, CopyAs, Edit }
         public Choice Chosen = Choice.Cancel;
+        public string SaveAsPath;   // 「コピーして、名前を付けて保存...」で選んだ保存先（コピーに加えてここへ保存する）
 
         readonly Bitmap img;
         readonly double scale;
         readonly int imgW, imgH;
         readonly Rectangle viewRect, closeRect;
-        readonly Rectangle[] btnRects = new Rectangle[3];
-        static readonly string[] BtnNames = { "コピーして閉じる", "コピーして、保存もする", "やめる" };
-        static readonly string[] BtnKeys = { "Enter", "Ctrl+S", "Esc" };
-        static readonly Choice[] BtnChoice = { Choice.Copy, Choice.CopyAndSave, Choice.Cancel };
+        const int BtnCount = 4;
+        readonly Rectangle[] btnRects = new Rectangle[BtnCount];
+        static readonly string[] BtnNames = { "コピーして閉じる", "コピーして、保存もする", "コピーして、名前を付けて保存...", "やめる" };
+        static readonly string[] BtnKeys = { "Enter", "Ctrl+S", "", "Esc" };
+        static readonly Choice[] BtnChoice = { Choice.Copy, Choice.CopyAndSave, Choice.CopyAs, Choice.Cancel };
         readonly Font titleFont = new Font("Yu Gothic UI", 11f, FontStyle.Bold);
         readonly Font subFont = new Font("Yu Gothic UI", 9.5f);
         readonly Font btnFont = new Font("Yu Gothic UI", 10f, FontStyle.Bold);
         readonly Font keyFont = new Font("Yu Gothic UI", 9f);
-        int scroll, hover = -1;   // hover: 0..2 = ボタン、3 = ×、4 = つまみ
+        int scroll, hover = -1;   // hover: 0..3 = ボタン、4 = つまみ、5 = 書き込む、7 = ×
         bool dragThumb, dragWindow;
         int dragStartY, dragStartScroll;
         Point dragOffset;
@@ -472,9 +474,9 @@ namespace ShotCopy
 
             // ボタンの幅（名前＋キー）
             int bh = Ui.S(40), gap = Ui.S(8);
-            var bw = new int[3];
+            var bw = new int[BtnCount];
             int btnTotal = 0;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < BtnCount; i++)
             {
                 bw[i] = TextRenderer.MeasureText(BtnNames[i], btnFont).Width + TextRenderer.MeasureText(BtnKeys[i], keyFont).Width + Ui.S(40);
                 btnTotal += bw[i] + (i > 0 ? gap : 0);
@@ -488,7 +490,7 @@ namespace ShotCopy
             viewRect = new Rectangle(pad, headH, innerW, viewH);
             closeRect = new Rectangle(ClientSize.Width - Ui.S(12) - Ui.S(32), Ui.S(14), Ui.S(32), Ui.S(32));
             int x = ClientSize.Width - pad, by = headH + viewH + (footH - bh) / 2;
-            for (int i = 2; i >= 0; i--) { x -= bw[i]; btnRects[i] = new Rectangle(x, by, bw[i], bh); x -= gap; }
+            for (int i = BtnCount - 1; i >= 0; i--) { x -= bw[i]; btnRects[i] = new Rectangle(x, by, bw[i], bh); x -= gap; }
             editRect = new Rectangle(pad, by, editW, bh);
         }
 
@@ -522,7 +524,29 @@ namespace ShotCopy
             }
         }
 
-        void Choose(Choice c) { Chosen = c; Close(); }
+        void Choose(Choice c)
+        {
+            if (c == Choice.CopyAs && !PickSavePath()) return;   // 保存先を選ばなかったら、確認画面のまま
+            Chosen = c;
+            Close();
+        }
+
+        // 「名前を付けて保存...」の保存先を選ぶ（書き込みの画面と同じ入れ方）
+        bool PickSavePath()
+        {
+            using (var dlg = new SaveFileDialog())
+            {
+                dlg.Title = "名前を付けて保存";
+                dlg.Filter = "PNG 画像 (*.png)|*.png";
+                dlg.DefaultExt = "png";
+                dlg.AddExtension = true;
+                dlg.FileName = "ShotCopy_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".png";
+                try { Directory.CreateDirectory(Settings.SaveFolder); dlg.InitialDirectory = Settings.SaveFolder; } catch { }
+                if (dlg.ShowDialog(this) != DialogResult.OK) { Focus(); return false; }
+                SaveAsPath = dlg.FileName;
+                return true;
+            }
+        }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
@@ -549,9 +573,9 @@ namespace ShotCopy
 
         int HitTest(Point p)
         {
-            for (int i = 0; i < 3; i++) if (btnRects[i].Contains(p)) return i;
+            for (int i = 0; i < BtnCount; i++) if (btnRects[i].Contains(p)) return i;
             if (editRect.Contains(p)) return 5;
-            if (closeRect.Contains(p)) return 3;
+            if (closeRect.Contains(p)) return 7;
             Rectangle t = ThumbRect;
             if (!t.IsEmpty && new Rectangle(t.X - Ui.S(6), viewRect.Top, t.Width + Ui.S(12), viewRect.Height).Contains(p)) return 4;
             return -1;
@@ -586,7 +610,7 @@ namespace ShotCopy
             }
             if (Capture && viewRect.Contains(new Point(viewRect.Left + 1, e.Y))) { ScrollTo(dragStartScroll - (e.Y - dragStartY)); return; }
             int h = HitTest(e.Location);
-            if (h != hover) { hover = h; Cursor = (h >= 0 && h <= 3) || h == 5 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (h != hover) { hover = h; Cursor = (h >= 0 && h <= 3) || h == 5 || h == 7 ? Cursors.Hand : Cursors.Default; Invalidate(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -596,9 +620,9 @@ namespace ShotCopy
             Capture = false; dragThumb = false; dragWindow = false;
             if (e.Button != MouseButtons.Left) return;
             int h = HitTest(e.Location);
-            if (h >= 0 && h <= 2) Choose(BtnChoice[h]);
+            if (h >= 0 && h < BtnCount) Choose(BtnChoice[h]);
             else if (h == 5) Choose(Choice.Edit);
-            else if (h == 3) Choose(Choice.Cancel);
+            else if (h == 7) Choose(Choice.Cancel);
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -624,7 +648,7 @@ namespace ShotCopy
             TextRenderer.DrawText(g, img.Width + " × " + img.Height + " px ／ ホイールで全体を確かめられます", subFont, new Rectangle(tx, Ui.S(36), tw, Ui.S(20)), SubInk, flags);
 
             // × （やめる）
-            if (hover == 3) using (var b = new SolidBrush(BtnHover)) Ui.FillRound(g, b, closeRect, Ui.S(8));
+            if (hover == 7) using (var b = new SolidBrush(BtnHover)) Ui.FillRound(g, b, closeRect, Ui.S(8));
             int xs = Ui.S(14);
             Icons.Close(g, new Rectangle(closeRect.Left + (closeRect.Width - xs) / 2, closeRect.Top + (closeRect.Height - xs) / 2, xs, xs), SubInk);
 
@@ -662,7 +686,7 @@ namespace ShotCopy
             TextRenderer.DrawText(g, EditText, btnFont, new Rectangle(eir.Right + Ui.S(6), editRect.Top, editRect.Right - eir.Right - Ui.S(12), editRect.Height), Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
             // ボタン（左が「コピーして閉じる」。名前の右に、うすくキーを書く）
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < BtnCount; i++)
             {
                 var r = btnRects[i];
                 bool primary = i == 0;
@@ -670,9 +694,10 @@ namespace ShotCopy
                 using (var b = new SolidBrush(fill)) Ui.FillRound(g, b, r, Ui.S(8));
                 if (!primary) using (var p = new Pen(Line, 1)) Ui.DrawRound(g, p, r, Ui.S(8));
                 Size ns = TextRenderer.MeasureText(BtnNames[i], btnFont), ks = TextRenderer.MeasureText(BtnKeys[i], keyFont);
-                int cx = r.Left + (r.Width - ns.Width - Ui.S(8) - ks.Width) / 2;
+                int keyGap = ks.Width > 0 ? Ui.S(8) : 0;   // キーがない項目は、名前だけを真ん中に
+                int cx = r.Left + (r.Width - ns.Width - keyGap - ks.Width) / 2;
                 TextRenderer.DrawText(g, BtnNames[i], btnFont, new Rectangle(cx, r.Top, ns.Width, r.Height), primary ? Color.White : Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                TextRenderer.DrawText(g, BtnKeys[i], keyFont, new Rectangle(cx + ns.Width + Ui.S(8), r.Top, ks.Width, r.Height), primary ? Color.FromArgb(215, 230, 250) : SubInk, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                if (ks.Width > 0) TextRenderer.DrawText(g, BtnKeys[i], keyFont, new Rectangle(cx + ns.Width + keyGap, r.Top, ks.Width, r.Height), primary ? Color.FromArgb(215, 230, 250) : SubInk, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             }
         }
 

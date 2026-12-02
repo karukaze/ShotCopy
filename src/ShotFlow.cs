@@ -303,11 +303,12 @@ namespace ShotCopy
             pv.FormClosed += delegate
             {
                 var choice = pv.Chosen;
+                string saveAs = pv.SaveAsPath;   // 「名前を付けて保存...」で選んだ場所（ない場合は null）
                 pv.Dispose();
                 if (choice == ScrollPreviewForm.Choice.Edit) { EditLongImage(result, area, where, back, captureDone, allDone, onResult); return; }
                 if (captureDone != null) captureDone();
                 if (choice == ScrollPreviewForm.Choice.Cancel) { result.Dispose(); if (allDone != null) allDone(); return; }
-                Deliver(result, where, choice == ScrollPreviewForm.Choice.CopyAndSave || Settings.AutoSave, null, back, false, allDone, onResult);
+                Deliver(result, where, choice == ScrollPreviewForm.Choice.CopyAndSave || Settings.AutoSave, saveAs, back, false, allDone, onResult);
             };
             pv.Show();
         }
@@ -391,10 +392,11 @@ namespace ShotCopy
 
     static class AppIcon
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         public const string Author = "karukaze";
         public const string RepoUrl = "https://github.com/karukaze/ShotCopy";
         public const string ReleasesUrl = RepoUrl + "/releases";
+        public const string IntroUrl = "https://karukaze.github.io/ShotCopy/";   // 紹介ページ
         public const string SponsorUrl = "";   // GitHub Sponsors を始めたら URL を入れる（空なら表示しない）
 
         // 使い方のページ（exe に入っている）を設定フォルダに書き出して開く。ネットにつながっていなくても見られる
