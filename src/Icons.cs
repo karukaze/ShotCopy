@@ -162,6 +162,16 @@ namespace ShotCopy
             }
         }
 
+        // やり直し：「元に戻す」を左右反対にした矢印
+        public static void Redo(Graphics g, Rectangle r, Color c)
+        {
+            using (var p = MakePen(c, r, 1.9f))
+            {
+                g.DrawBezier(p, P(r, 5, 18), P(r, 4.5f, 10), P(r, 11, 8.5f), P(r, 18.5f, 9.5f));
+                g.DrawLines(p, new[] { P(r, 14.5f, 5.5f), P(r, 18.5f, 9.5f), P(r, 14.5f, 13.5f) });
+            }
+        }
+
         // ストップウォッチ（タイマー撮影）
         public static void Timer(Graphics g, Rectangle r, Color c)
         {

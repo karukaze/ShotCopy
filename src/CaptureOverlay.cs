@@ -21,7 +21,7 @@ namespace ShotCopy
 {
     // ================= 撮影・書き込み画面（全画面オーバーレイ） =================
     enum Tool { Pen, Marker, Arrow, Shape, Text, Mosaic }
-    enum ItemKind { Grip, Tool, Color, Undo, Cancel, Copy, CopyMenu, MenuColor, MenuFill, MenuEdit, MenuFit, MenuWrap, MenuDelete, MenuUp, MenuDown }
+    enum ItemKind { Grip, Tool, Color, Undo, Redo, Cancel, Copy, CopyMenu, MenuColor, MenuFill, MenuEdit, MenuFit, MenuWrap, MenuDelete, MenuUp, MenuDown }
     enum PopupKind { None, ColorSize, Fill, BoxKind, ArrowKind, PenKind, WrapKind, CopyKind, MosaicKind }
 
     // 一覧の中の押せる場所（Type: 0=色 1=太さ 2=塗り方 3=塗りの色 4=形 5=矢印の種類 6=ペンの種類）
@@ -63,6 +63,8 @@ namespace ShotCopy
 
         List<Shape> shapes = new List<Shape>();
         readonly List<KeyValuePair<List<Shape>, Rectangle>> undo = new List<KeyValuePair<List<Shape>, Rectangle>>();
+        readonly List<KeyValuePair<List<Shape>, Rectangle>> redo = new List<KeyValuePair<List<Shape>, Rectangle>>();   // 元に戻したものを、やり直す用
+        List<KeyValuePair<List<Shape>, Rectangle>> redoBefore;   // 最後の PushUndo の前の redo（何も変わらなかったときに戻す）
         Shape selected;
         Tool tool = Tool.Shape;
         Color color = Ui.Palette[0];
@@ -1184,6 +1186,7 @@ namespace ShotCopy
             toolbar.Add(new UiItem(ItemKind.Tool, Tool.Mosaic, "モザイク (M)"));
             toolbar.Add(new UiItem(ItemKind.Color, Tool.Pen, tool == Tool.Text ? "色・文字の大きさ" : StampMode ? "色・大きさ" : "色・太さ"));
             toolbar.Add(new UiItem(ItemKind.Undo, Tool.Pen, "元に戻す (Ctrl+Z)"));
+            toolbar.Add(new UiItem(ItemKind.Redo, Tool.Pen, "やり直し (Ctrl+Y / Ctrl+Shift+Z)"));
             toolbar.Add(new UiItem(ItemKind.Cancel, Tool.Pen, imageMode ? "確認画面に戻る (Esc)" : "やめる (Esc)"));
             toolbar.Add(new UiItem(ItemKind.Copy, Tool.Pen, "コピーして閉じる (Enter)"));
             toolbar.Add(new UiItem(ItemKind.CopyMenu, Tool.Pen, "保存のしかたを選ぶ"));
@@ -1751,9 +1754,10 @@ namespace ShotCopy
                 }
 
                 bool on = (it.Kind == ItemKind.Tool && (it.Tool == tool || (it.Tool == Tool.Pen && IsPenGroup(tool)))) ||(it.Kind == ItemKind.Color && popup == PopupKind.ColorSize && !popupForShape);
+                bool off = it.Kind == ItemKind.Redo && redo.Count == 0;   // やり直せるものがないときは、薄くする
                 if (on) using (var b = new SolidBrush(Ui.AccentLight)) Ui.FillRound(g, b, it.R, Ui.S(8));
-                else if (it == hover) using (var b = new SolidBrush(Color.FromArgb(240, 240, 240))) Ui.FillRound(g, b, it.R, Ui.S(8));
-                Color ic = on ? Ui.Accent : Color.FromArgb(70, 70, 70);
+                else if (it == hover && !off) using (var b = new SolidBrush(Color.FromArgb(240, 240, 240))) Ui.FillRound(g, b, it.R, Ui.S(8));
+                Color ic = on ? Ui.Accent : off ? Color.FromArgb(190, 190, 190) : Color.FromArgb(70, 70, 70);
                 int isz = Ui.S(22);
                 var icon = new Rectangle(it.R.Left + (it.R.Width - isz) / 2, it.R.Top + (it.R.Height - isz) / 2, isz, isz);
 
@@ -1770,6 +1774,7 @@ namespace ShotCopy
                 }
                 else if (it.Kind == ItemKind.Tool) Icons.Tool(g, it.Tool, icon, ic, uiBold);
                 else if (it.Kind == ItemKind.Undo) Icons.Undo(g, icon, ic);
+                else if (it.Kind == ItemKind.Redo) Icons.Redo(g, icon, ic);
                 else if (it.Kind == ItemKind.Cancel) Icons.Close(g, icon, ic);
                 else if (it.Kind == ItemKind.Color)
                 {
@@ -2412,7 +2417,7 @@ namespace ShotCopy
                 case DragMode.ResizeShape:
                     if (!moved)
                     {
-                        undo.RemoveAt(undo.Count - 1);
+                        DropUndo();
                         // 選んでいる図形のつまみ（＝くっつく点）をスタンプの道具でクリックしただけなら、そこにスタンプを置く
                         if (StampMode && selected is BoxShape && Attachable(selected)) { selected = null; PlaceStamp(p); RelayoutUi(); Redraw(); return; }
                     }
@@ -2420,13 +2425,13 @@ namespace ShotCopy
                     RelayoutUi(); Invalidate();
                     return;
                 case DragMode.Resize:
-                    if (!moved || sel == selAtDown) undo.RemoveAt(undo.Count - 1);
+                    if (!moved || sel == selAtDown) DropUndo();
                     RelayoutUi(); Invalidate();
                     return;
                 case DragMode.Move:
                     if (!moved)
                     {
-                        undo.RemoveAt(undo.Count - 1);
+                        DropUndo();
                         // 選んでいる図形の中をクリックしただけ：文字・スタンプの道具なら、そこに置く
                         // スタンプの道具で、選んでいる図形のくっつく点の近くをクリックしただけなら、スタンプを置く
                         Shape sh0; int si0; Point sp0;
@@ -2638,6 +2643,8 @@ namespace ShotCopy
                     popupForShape = true; popup = PopupKind.Fill; break;
                 case ItemKind.Undo:
                     Undo(); return;
+                case ItemKind.Redo:
+                    Redo(); return;
                 case ItemKind.Copy:
                     CopyAndClose(); return;
                 case ItemKind.CopyMenu:
@@ -2769,14 +2776,38 @@ namespace ShotCopy
             var copy = CloneShapes(shapes);
             undo.Add(new KeyValuePair<List<Shape>, Rectangle>(copy, sel));
             if (undo.Count > 100) undo.RemoveAt(0);
+            // 新しく変えたら、やり直しの記録は消す
+            redoBefore = new List<KeyValuePair<List<Shape>, Rectangle>>(redo);
+            redo.Clear();
+        }
+
+        // つかんだだけで何も変わらなかったときに、直前の PushUndo を取り消す（やり直しの記録も元どおりに）
+        void DropUndo()
+        {
+            if (undo.Count == 0) return;
+            undo.RemoveAt(undo.Count - 1);
+            if (redoBefore != null) { redo.Clear(); redo.AddRange(redoBefore); redoBefore = null; }
         }
 
         void Undo()
         {
             if (textBox != null) { CancelText(); Redraw(); return; }
-            if (undo.Count == 0) return;
-            var st = undo[undo.Count - 1];
-            undo.RemoveAt(undo.Count - 1);
+            Step(undo, redo);
+        }
+
+        void Redo()
+        {
+            if (textBox != null || drag != DragMode.None) return;
+            Step(redo, undo);
+        }
+
+        // from の最後の状態に切り替えて、いまの状態は to に残す
+        void Step(List<KeyValuePair<List<Shape>, Rectangle>> from, List<KeyValuePair<List<Shape>, Rectangle>> to)
+        {
+            if (from.Count == 0) return;
+            var st = from[from.Count - 1];
+            from.RemoveAt(from.Count - 1);
+            to.Add(new KeyValuePair<List<Shape>, Rectangle>(shapes, sel));
             shapes = st.Key;
             sel = st.Value;
             selected = null;
@@ -3093,6 +3124,7 @@ namespace ShotCopy
                 if (selected is StampShape && IsTypingKey(e.KeyCode)) return;   // スタンプ：数字（記号は英字）を打つと番号の入力が始まる
             }
             if (e.KeyCode == Keys.Delete || e.KeyCode == Keys.Back) { DeleteSelected(); e.Handled = true; }
+            else if (e.Control && (e.KeyCode == Keys.Y || (e.Shift && e.KeyCode == Keys.Z))) { e.SuppressKeyPress = true; Redo(); e.Handled = true; }
             else if (e.Control && e.KeyCode == Keys.Z) { Undo(); e.Handled = true; }
             else if (e.KeyCode == Keys.Enter && !e.Control && enterGuard)
             {
@@ -3272,12 +3304,13 @@ namespace ShotCopy
             imgOffY = newY; imgOffX = newX;
             sel.Offset(ddx, d);
             foreach (var s in shapes) s.Offset(ddx, d);
-            for (int i = 0; i < undo.Count; i++)
-            {
-                foreach (var s in undo[i].Key) s.Offset(ddx, d);
-                Rectangle r = undo[i].Value; r.Offset(ddx, d);
-                undo[i] = new KeyValuePair<List<Shape>, Rectangle>(undo[i].Key, r);
-            }
+            foreach (var states in new[] { undo, redo })
+                for (int i = 0; i < states.Count; i++)
+                {
+                    foreach (var s in states[i].Key) s.Offset(ddx, d);
+                    Rectangle r = states[i].Value; r.Offset(ddx, d);
+                    states[i] = new KeyValuePair<List<Shape>, Rectangle>(states[i].Key, r);
+                }
             UpdateAttachments();
             RenderView();
             RelayoutUi();
