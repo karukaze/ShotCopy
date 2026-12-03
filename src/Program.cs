@@ -52,17 +52,21 @@ namespace ShotCopy
                 return;
             }
 
+            // パソコンを起動したときの自動起動か
+            bool startup = args.Length > 0 && args[0].ToLowerInvariant() == Settings.StartupArg;
             bool created;
             using (var mutex = new Mutex(true, "ShotCopy_TrayInstance", out created))
             {
                 if (!created)
                 {
+                    if (startup) return;
                     string how = Settings.HotkeySelect.IsNone ? "トレイのアイコンをクリックすると" : Settings.HotkeySelect + " で";
                     MessageBox.Show("ShotCopy はすでに起動しています。\n" + how + "スクリーンショットを撮れます。",
                         "ShotCopy", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                Application.Run(new TrayContext());
+                Settings.MarkOldAutoStart();
+                Application.Run(new TrayContext(startup));
             }
         }
     }

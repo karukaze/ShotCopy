@@ -82,7 +82,8 @@ namespace ShotCopy
         Bitmap lastImage;          // 「最後の画像を保存」用
         string balloonPath;        // 通知をクリックしたときに開くファイル
 
-        public TrayContext()
+        // startup：パソコンを起動したときの自動起動（使い方のお知らせは出さない）
+        public TrayContext(bool startup)
         {
             icon = new NotifyIcon();
             icon.Icon = AppIcon.Small;
@@ -159,10 +160,13 @@ namespace ShotCopy
                 Balloon(failed + " は他のアプリが使用中です" + (apps.Length > 0 ? "（" + apps + " の可能性）" : "") +
                     "。トレイのアイコンをクリックすればスクリーンショットを撮れます。右クリック →「設定...」でキーを変えられます。", ToolTipIcon.Warning, null);
             }
-            else if (!Settings.HotkeySelect.IsNone)
-                Balloon(Settings.HotkeySelect + " でスクリーンショットを撮れます（トレイのアイコンをクリックしても撮れます）。", ToolTipIcon.Info, null);
-            else
-                Balloon("トレイのアイコンをクリックすると、スクリーンショットを撮れます。", ToolTipIcon.Info, null);
+            else if (!startup && !Settings.WelcomeShown)
+            {
+                // 使い方のお知らせは、初めての起動の1回だけ。短く
+                string how = Settings.HotkeySelect.IsNone ? "トレイのアイコンをクリックすると撮れます。" : Settings.HotkeySelect + " で撮れます。";
+                Balloon(how + "\nアイコンは右下の「^」にあることも。", ToolTipIcon.Info, null);
+            }
+            Settings.MarkWelcomeShown();
         }
 
         ContextMenuStrip menu;

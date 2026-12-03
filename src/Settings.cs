@@ -177,6 +177,34 @@ namespace ShotCopy
         }
 
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        // 初めての起動のお知らせを出したかの目印（設定の中身は書き換えないよう、別の空のファイルにする）
+        static string WelcomeFile { get { return Path.Combine(Dir, "welcome.done"); } }
+        public static bool WelcomeShown { get { return File.Exists(WelcomeFile); } }
+        public static void MarkWelcomeShown()
+        {
+            try { Directory.CreateDirectory(Dir); if (!File.Exists(WelcomeFile)) File.WriteAllText(WelcomeFile, ""); }
+            catch { }   // 書けないときは、次の起動でもう一度お知らせが出るだけ
+        }
+
+        // 自動起動の登録。/startup は「パソコンを起動したときの自動起動」の目印（起動のお知らせを出さない）
+        public const string StartupArg = "/startup";
+        static string StartupCommand { get { return "\"" + Application.ExecutablePath + "\" " + StartupArg; } }
+
+        // 目印のない前の版の登録がこの exe を指していたら、目印を付け直す（次の自動起動から効く）
+        public static void MarkOldAutoStart()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    var v = k == null ? null : k.GetValue("ShotCopy") as string;
+                    if (v != null && string.Equals(v, "\"" + Application.ExecutablePath + "\"", StringComparison.OrdinalIgnoreCase))
+                        k.SetValue("ShotCopy", StartupCommand);
+                }
+            }
+            catch { }
+        }
+
         public static bool AutoStart
         {
             get
@@ -189,7 +217,7 @@ namespace ShotCopy
                 using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
                 {
                     if (k == null) return;
-                    if (value) k.SetValue("ShotCopy", "\"" + Application.ExecutablePath + "\"");
+                    if (value) k.SetValue("ShotCopy", StartupCommand);
                     else if (k.GetValue("ShotCopy") != null) k.DeleteValue("ShotCopy");
                 }
             }

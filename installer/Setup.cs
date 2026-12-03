@@ -111,7 +111,7 @@ namespace ShotCopySetup
             // 自動起動（ShotCopy の設定画面と同じ書き方）
             using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
             {
-                if (autoStart) k.SetValue(AppName, "\"" + ExePath + "\"");
+                if (autoStart) k.SetValue(AppName, "\"" + ExePath + "\" /startup");   // /startup：起動のお知らせを出さない目印
                 else if (k.GetValue(AppName) != null) k.DeleteValue(AppName);
             }
 
