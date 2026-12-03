@@ -25,6 +25,7 @@ namespace ShotCopy
     class ScrollCapture
     {
         public event Action<Bitmap> Finished;   // できた画像（やめたときは null）
+        public bool Reselect { get; private set; }   // 「選び直し」か Esc：撮る部分を選び直す画面に戻る
         readonly Rectangle area;
         readonly int W, H, maxH;
         ScrollFrameForm frame;
@@ -60,9 +61,11 @@ namespace ShotCopy
             // ボタンの処理の中でパネルを閉じないよう、処理が終わってから呼ぶ
             panel.DoneClicked += delegate { panel.BeginInvoke(new Action(Finish)); };
             panel.CancelClicked += delegate { panel.BeginInvoke(new Action(Cancel)); };
+            panel.ReselectClicked += delegate { panel.BeginInvoke(new Action(ChooseAgain)); };
+            againGuard.Changed += delegate { if (panel != null) panel.Asking = againGuard.Armed; };
             panel.Show();
-            // つなげて撮っている間だけ、Esc（やめる）と Enter（ここまで）を受け取る
-            escKey = new EscKey(Keys.Escape); escKey.Pressed += Cancel;
+            // つなげて撮っている間だけ、Esc（選び直し）と Enter（ここまで）を受け取る。「× やめる」はやめる
+            escKey = new EscKey(Keys.Escape); escKey.Pressed += ChooseAgain;
             enterKey = new EscKey(Keys.Enter); enterKey.Pressed += Finish;
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 100;
@@ -398,12 +401,21 @@ namespace ShotCopy
         }
 
         void Cancel() { End(null); }
+        // つないで長くなった後は、うっかり消さないように2回目で選び直す。まだ何もつないでいなければ1回
+        readonly EscGuard againGuard = new EscGuard();
+        void ChooseAgain()
+        {
+            if (done || (TotalH > H && !againGuard.Press())) return;
+            Reselect = true;
+            Cancel();
+        }
 
         void End(Bitmap result)
         {
             if (done) { if (result != null) result.Dispose(); return; }
             done = true;
             if (timer != null) { timer.Stop(); timer.Dispose(); timer = null; }
+            againGuard.Dispose();
             if (escKey != null) { escKey.Dispose(); escKey = null; }
             if (enterKey != null) { enterKey.Dispose(); enterKey = null; }
             if (panel != null) { panel.Close(); panel.Dispose(); panel = null; }
@@ -462,6 +474,7 @@ namespace ShotCopy
             BackColor = Bg;
             DoubleBuffered = true;
             HandleCreated += delegate { Native.RoundCorners(Handle); };
+            escGuard.Changed += delegate { if (!IsDisposed) Invalidate(); };
 
             Rectangle wa = Screen.FromRectangle(near).WorkingArea;
             int pad = Ui.S(16), headH = Ui.S(64), footH = Ui.S(68), barW = Ui.S(14);
@@ -549,13 +562,19 @@ namespace ShotCopy
             }
         }
 
+        readonly EscGuard escGuard = new EscGuard();
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (keyData != Keys.Escape) escGuard.Reset();
             switch (keyData)
             {
                 case Keys.Enter: Choose(Choice.Copy); return true;
                 case Keys.Control | Keys.S: Choose(Choice.CopyAndSave); return true;
-                case Keys.Escape: Choose(Choice.Cancel); return true;
+                case Keys.Escape:
+                    // つないだ画像は撮り直しになるので、2回目の Esc で破棄する（ボタンは1回）
+                    if (!EscGuard.IsRepeat(ref msg) && escGuard.Press()) Choose(Choice.Cancel);
+                    return true;
                 case Keys.Down: ScrollTo(scroll + Ui.S(40)); return true;
                 case Keys.Up: ScrollTo(scroll - Ui.S(40)); return true;
                 case Keys.PageDown: case Keys.Space: ScrollTo(scroll + viewRect.Height * 9 / 10); return true;
@@ -585,6 +604,7 @@ namespace ShotCopy
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            escGuard.Reset();
             if (e.Button != MouseButtons.Left) return;
             int h = HitTest(e.Location);
             if (h == 4)
@@ -699,11 +719,22 @@ namespace ShotCopy
                     Ui.DrawIconNameKey(g, r, CloseIcon, CloseGap, delegate(Rectangle ir) { Icons.Close(g, ir, ink); }, BtnNames[i], btnFont, BtnKeys[i], ink, keyInk);
                 else Ui.DrawNameKeyCentered(g, BtnNames[i], btnFont, BtnKeys[i], r, ink, keyInk);
             }
+
+            // 1回目の Esc：「やめる」ボタンの上に知らせを出す
+            if (escGuard.Armed)
+            {
+                const string ask = "もう一度 Esc で破棄します";
+                int w = TextRenderer.MeasureText(ask, btnFont).Width + Ui.S(24), h = Ui.S(36);
+                Rectangle c = btnRects[BtnCount - 1];
+                var r = new Rectangle(c.Right - w, c.Top - h - Ui.S(8), w, h);
+                using (var b = new SolidBrush(Color.FromArgb(240, 40, 40, 40))) Ui.FillRound(g, b, r, Ui.S(8));
+                TextRenderer.DrawText(g, ask, btnFont, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { titleFont.Dispose(); subFont.Dispose(); btnFont.Dispose(); }
+            if (disposing) { titleFont.Dispose(); subFont.Dispose(); btnFont.Dispose(); escGuard.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -753,16 +784,20 @@ namespace ShotCopy
     // つなげて撮っている間の操作パネル（案内・いまの長さ・「ここまで」「やめる」）。前面に出ず、画面の取り込みには写らない
     class ScrollPanelForm : Form
     {
-        public event Action DoneClicked, CancelClicked;
+        public event Action DoneClicked, CancelClicked, ReselectClicked;
         readonly Font bold = new Font("Yu Gothic UI", 10.5f, FontStyle.Bold);
         readonly Font font = new Font("Yu Gothic UI", 10.5f);
         readonly Font sub = new Font("Yu Gothic UI", 9.5f);
         string status = "", length = "";
         bool warn;
-        readonly Rectangle doneRect, cancelRect;
-        int hover = -1;   // 0=ここまで 1=やめる
-        const string DoneText = "ここまで", DoneKey = "Enter", CancelText = "やめる", CancelKey = "Esc";
+        readonly Rectangle doneRect, backRect, cancelRect;
+        int hover = -1;   // 0=ここまで 1=やめる 2=選び直し
+        const string DoneText = "ここまで", DoneKey = "Enter", CancelText = "やめる", CancelKey = "";
+        const string BackText = "選び直し", BackKey = "Esc";   // 撮る部分を選び直す（Esc と同じ）
         const int CloseIcon = 18, CloseGap = 3;
+
+        bool asking;   // 「選び直し」の1回目が押された
+        public bool Asking { set { asking = value; Invalidate(); } }
 
         public ScrollPanelForm(Rectangle area)
         {
@@ -776,8 +811,9 @@ namespace ShotCopy
             int h = Ui.S(68);
             int doneW = Ui.NameKeyWidth(DoneText, bold, DoneKey) + Ui.S(32);
             int cancelW = Ui.IconNameKeyWidth(CloseIcon, CloseGap, CancelText, font, CancelKey) + Ui.S(24);
+            int backW = Ui.NameKeyWidth(BackText, font, BackKey) + Ui.S(28);
             int textW = TextRenderer.MeasureText("これ以上は長くできません。「ここまで」を押してください", bold).Width;
-            int w = Ui.S(18) + textW + Ui.S(16) + doneW + Ui.S(8) + cancelW + Ui.S(12);
+            int w = Ui.S(18) + textW + Ui.S(16) + doneW + Ui.S(8) + backW + Ui.S(8) + cancelW + Ui.S(12);
             Size = new Size(w, h);
             // 範囲にかからない場所に置く：下 → 上 → 右 → 左。どこにも入らなければ範囲の中の右下
             // （画面の取り込みには写らない。じゃまならドラッグで動かせる）
@@ -795,7 +831,8 @@ namespace ShotCopy
             using (var p = Ui.Round(new RectangleF(0, 0, w, h), Ui.S(14))) Region = new Region(p);
             int bh = h - Ui.S(24);
             cancelRect = new Rectangle(w - Ui.S(12) - cancelW, (h - bh) / 2, cancelW, bh);
-            doneRect = new Rectangle(cancelRect.Left - Ui.S(8) - doneW, (h - bh) / 2, doneW, bh);
+            backRect = new Rectangle(cancelRect.Left - Ui.S(8) - backW, (h - bh) / 2, backW, bh);
+            doneRect = new Rectangle(backRect.Left - Ui.S(8) - doneW, (h - bh) / 2, doneW, bh);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -826,18 +863,21 @@ namespace ShotCopy
             int left = Ui.S(18), tw = doneRect.Left - Ui.S(16) - left;
             var r1 = new Rectangle(left, Ui.S(10), tw, Height / 2 - Ui.S(10));
             var r2 = new Rectangle(left, Height / 2, tw, Height / 2 - Ui.S(10));
-            TextRenderer.DrawText(g, status, bold, r1, warn ? Color.FromArgb(255, 184, 77) : Color.White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, length.Length > 0 ? length : "範囲の中をスクロールすると、自動でつなぎます", sub, r2, Color.FromArgb(200, 200, 206), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, asking ? "もう一度押すと、撮る部分を選び直します" : status, bold, r1, warn || asking ? Color.FromArgb(255, 184, 77) : Color.White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, asking ? "ここまでにつないだ分は消えます" : length.Length > 0 ? length : "範囲の中をスクロールすると、自動でつなぎます", sub, r2, Color.FromArgb(200, 200, 206), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis);
 
             using (var b = new SolidBrush(hover == 0 ? Color.FromArgb(18, 78, 140) : Ui.Accent)) Ui.FillRound(g, b, doneRect, Ui.S(8));
             Ui.DrawNameKeyCentered(g, DoneText, bold, DoneKey, doneRect, Color.White, Ui.KeyOnBlue);
+
+            using (var b = new SolidBrush(hover == 2 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, backRect, Ui.S(8));
+            Ui.DrawNameKeyCentered(g, BackText, font, BackKey, backRect, Color.White, Ui.KeyOnDark);
 
             using (var b = new SolidBrush(hover == 1 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, cancelRect, Ui.S(8));
             Ui.DrawIconNameKey(g, cancelRect, CloseIcon, CloseGap, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); },
                 CancelText, font, CancelKey, Color.White, Ui.KeyOnDark);
         }
 
-        int HitButton(Point p) { return doneRect.Contains(p) ? 0 : cancelRect.Contains(p) ? 1 : -1; }
+        int HitButton(Point p) { return doneRect.Contains(p) ? 0 : cancelRect.Contains(p) ? 1 : backRect.Contains(p) ? 2 : -1; }
 
         // ボタン以外のところをつかむと、パネルを動かせる
         bool dragging;
@@ -871,6 +911,7 @@ namespace ShotCopy
             int h = HitButton(e.Location);
             if (h == 0 && DoneClicked != null) DoneClicked();
             else if (h == 1 && CancelClicked != null) CancelClicked();
+            else if (h == 2 && ReselectClicked != null) ReselectClicked();
         }
 
         protected override void Dispose(bool disposing)

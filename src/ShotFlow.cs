@@ -290,6 +290,8 @@ namespace ShotCopy
             {
                 Point where = new Point(area.X + area.Width / 2, area.Y + area.Height / 2);
                 IntPtr back = target != IntPtr.Zero ? target : prevWindow;
+                // 撮っている間の Esc：撮る部分を選び直す画面に戻る（枠やパネルが消えてから撮り直す）
+                if (result == null && sc.Reselect) { BeginScroll(200, captureDone, allDone, onResult); return; }
                 if (result == null) { if (captureDone != null) captureDone(); if (allDone != null) allDone(); return; }
                 ShowScrollPreview(result, area, where, back, captureDone, allDone, onResult);
             };

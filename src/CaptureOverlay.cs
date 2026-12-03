@@ -825,9 +825,21 @@ namespace ShotCopy
         int hoverHint = -1;            // 0=画面全体 1=タイマー 2=▾ 3=やめる 4=つなげて撮る 10+i=一覧の項目
 
         // 帯の「つなげて撮る」：書き込みには進まず、選んだ部分をつなげて撮る（閉じたあと ShotFlow が続ける）
+        bool pickFromBar;   // 帯のボタンから「つなげて撮る」にした（Esc でふつうの範囲選びに戻れる）
+        void LeavePick()
+        {
+            PickOnly = false; pickFromBar = false;
+            hoverHint = -1;
+            sel = Rectangle.Empty;
+            drag = DragMode.None;
+            LayoutHint();
+            Invalidate();
+        }
+
         void EnterPick()
         {
             PickOnly = true;
+            pickFromBar = true;
             timerListOpen = false;
             hoverHint = -1;
             LayoutHint();
@@ -1574,7 +1586,9 @@ namespace ShotCopy
                 DrawToolbar(g);
                 if (!menuRect.IsEmpty) DrawMenu(g);
                 if (popupOpen) DrawPopup(g);
-                if (hover != null && drag == DragMode.None) DrawTooltip(g, hover);
+                bool escAsk = escGuard != null && escGuard.Armed;
+                if (hover != null && drag == DragMode.None && !escAsk) DrawTooltip(g, hover);
+                if (escAsk) DrawEscNotice(g);
                 DrawSnapPoints(g);
                 DrawShiftHint(g);
                 DrawTextFrameHint(g);
@@ -2068,6 +2082,7 @@ namespace ShotCopy
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (escGuard != null) escGuard.Reset();
             Point p = e.Location;
             if (imageMode && p.Y < HeaderH)
             {
@@ -3073,11 +3088,38 @@ namespace ShotCopy
 
         // ---------- キー ----------
         // Esc：開いている一覧を閉じる → 選んでいる書き込みを外す → 撮影をやめる（の順に1つずつ）
+        // Esc：一つ戻る。一覧を閉じる → 選択を外す → やめる。書き込みがあるときは、もう一度押すとやめる
         void EscapePressed()
         {
+            if (!editing)
+            {
+                if (timerListOpen) { timerListOpen = false; hoverHint = -1; Invalidate(HintArea); }
+                else if (PickOnly && pickFromBar) LeavePick();
+                else Cancel();
+                return;
+            }
             if (popupOpen) { popupOpen = false; Redraw(); }
             else if (selected != null) { selected = null; RelayoutUi(); Redraw(); }
-            else Cancel();
+            // 長い画像の書き込みは、確認画面に戻るだけなので1回で
+            else if (imageMode || shapes.Count == 0 || EscArmed.Press()) Cancel();
+        }
+
+        EscGuard escGuard;
+        EscGuard EscArmed
+        {
+            get
+            {
+                if (escGuard == null) { escGuard = new EscGuard(); escGuard.Changed += delegate { if (!IsDisposed) Invalidate(); }; }
+                return escGuard;
+            }
+        }
+        const string EscNoticeText = "もう一度 Esc でやめます。書き込みは消えます";
+
+        void DrawEscNotice(Graphics g)
+        {
+            UiItem close = null;
+            foreach (var it in toolbar) if (it.Kind == ItemKind.Cancel) close = it;
+            if (close != null) DrawTip(g, EscNoticeText, close.R, toolbarRect);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -3087,6 +3129,7 @@ namespace ShotCopy
             if (e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) { ShiftChanged(); e.Handled = true; return; }
             if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.ControlKey && e.KeyCode != Keys.Menu) ClearEnterGuard();
             if (e.KeyCode == Keys.Escape) { EscapePressed(); e.Handled = true; return; }
+            if (escGuard != null) escGuard.Reset();   // ほかのキーを押したら、1回目の Esc は取り消し
             if (imageMode && editing && (e.KeyCode == Keys.PageDown || e.KeyCode == Keys.PageUp || ((e.KeyCode == Keys.Home || e.KeyCode == Keys.End) && e.Control)))
             {
                 // 長い画像を動かす：PageUp・PageDown（Ctrl+Home・Ctrl+End で先頭・最後）
@@ -3201,6 +3244,8 @@ namespace ShotCopy
         // ↑／↓：選んでいるスタンプの番号を前後と入れ替える（矢印キーは先にここで受け取る）
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // Esc の押しっぱなしの繰り返しは受けない（押しっぱなしで一気に閉じないように）
+            if (keyData == Keys.Escape && textBox == null && EscGuard.IsRepeat(ref msg)) return true;
             var st = selected as StampShape;
             if (editing && textBox == null && st != null && (keyData == Keys.Up || keyData == Keys.Down))
             {
@@ -3439,6 +3484,7 @@ namespace ShotCopy
                 if (!keepScreen || imageMode) screen.Dispose();   // 長い画像のときの screen は、見えている部分の写し（画像そのものは ShotFlow が持つ）
                 dimmed.Dispose();
                 if (bright != null) bright.Dispose();
+                if (escGuard != null) escGuard.Dispose();
                 uiFont.Dispose(); uiBold.Dispose(); hintFont.Dispose();
             }
             base.Dispose(disposing);

@@ -317,6 +317,41 @@ namespace ShotCopy
         }
     }
 
+    // 「もう一度 Esc で…」：失うものがあるときは、Esc を2回押してもらう（2回目は約3秒以内）
+    class EscGuard : IDisposable
+    {
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        public bool Armed { get; private set; }   // 1回目が押されて、2回目を待っている
+        public event Action Changed;
+
+        public EscGuard()
+        {
+            timer.Interval = 3000;
+            timer.Tick += delegate { Reset(); };
+        }
+
+        // 2回目なら true（やめてよい）。1回目なら false で、知らせを出す
+        public bool Press()
+        {
+            if (Armed) { Reset(); return true; }
+            Armed = true; timer.Start();
+            if (Changed != null) Changed();
+            return false;
+        }
+
+        public void Reset()
+        {
+            if (!Armed) return;
+            Armed = false; timer.Stop();
+            if (Changed != null) Changed();
+        }
+
+        // キーを押しっぱなしにしたときの繰り返しか（繰り返しは2回目に数えない）
+        public static bool IsRepeat(ref Message msg) { return (msg.LParam.ToInt64() & 0x40000000) != 0; }
+
+        public void Dispose() { timer.Dispose(); }
+    }
+
     static class Ui
     {
         public static readonly float Scale = GetScale();
