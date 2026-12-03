@@ -45,6 +45,7 @@ namespace ShotCopy
         public static Rectangle LastArea = Rectangle.Empty;   // 前回コピーした範囲（アプリを閉じるまで覚える）
 
         Bitmap screen, dimmed;
+        Bitmap bright;   // 範囲を選ぶ間に明るく表示する用の screen の写し（速く描ける形式。十字の線がマウスに遅れないように）
         readonly Rectangle vs;
 
         // ---------- 長い画像に書き込む（つなげて撮った画像） ----------
@@ -689,6 +690,86 @@ namespace ShotCopy
         readonly List<Rectangle> windows;
         Rectangle hoverWin = Rectangle.Empty;
 
+        // 範囲を選ぶときの十字の線：マウスの位置から、その画面の端まで。撮った画像には写らない
+        Point crossPt;
+        Rectangle crossMon = Rectangle.Empty;   // 線を出している画面。空なら出していない
+        static int CrossWidth { get { return Math.Max(1, Ui.S(1)); } }
+
+        // 線を出している間は Windows のマウスの矢印を隠し、中心の印をアプリで描く（矢印と線がずれて見えないように）
+        static Cursor noCursor;
+        static Cursor NoCursor
+        {
+            get
+            {
+                if (noCursor == null) using (var b = new Bitmap(32, 32)) noCursor = new Cursor(b.GetHicon());
+                return noCursor;
+            }
+        }
+
+        // 線を消して、マウスの矢印を戻す（範囲が決まったとき）
+        void HideCross()
+        {
+            if (crossMon.IsEmpty) return;
+            crossMon = Rectangle.Empty;
+            Cursor = Cursors.Cross;
+        }
+
+        // 線をマウスに合わせる（visible が false なら消す）。描き直すのは、前の線と新しい線の細い帯だけ
+        void UpdateCross(Point p, bool visible)
+        {
+            Rectangle mon = visible ? MonitorOf(new Rectangle(p, new Size(1, 1))) : Rectangle.Empty;
+            if (mon == crossMon && (mon.IsEmpty || p == crossPt)) return;
+            Rectangle oldV = CrossStrip(true), oldH = CrossStrip(false);
+            crossPt = p; crossMon = mon;
+            // 縦の帯と横の帯を分けて、すぐ描き直す。まとめて描き直すと、画面全体を描くことになって線がマウスに遅れる
+            RepaintNow(oldV, CrossStrip(true));
+            RepaintNow(oldH, CrossStrip(false));
+        }
+
+        // 縦（vertical）か横の線が入る細い帯
+        Rectangle CrossStrip(bool vertical)
+        {
+            if (crossMon.IsEmpty) return Rectangle.Empty;
+            int m = CrossWidth + 2;
+            return vertical ? new Rectangle(crossPt.X - m, crossMon.Top, m * 2 + 1, crossMon.Height)
+                            : new Rectangle(crossMon.Left, crossPt.Y - m, crossMon.Width, m * 2 + 1);
+        }
+
+        void RepaintNow(Rectangle a, Rectangle b)
+        {
+            if (!a.IsEmpty) Invalidate(a);
+            if (!b.IsEmpty) Invalidate(b);
+            Update();
+        }
+
+        void DrawCross(Graphics g)
+        {
+            if (editing || crossMon.IsEmpty) return;
+            int w = CrossWidth, x = crossPt.X, y = crossPt.Y;
+            // 青い線の両側に薄い白い縁を付ける（すっきりしたまま、青い背景でも線が追える）
+            using (var edge = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
+            {
+                g.FillRectangle(edge, x - 1, crossMon.Top, 1, crossMon.Height);
+                g.FillRectangle(edge, x + w, crossMon.Top, 1, crossMon.Height);
+                g.FillRectangle(edge, crossMon.Left, y - 1, crossMon.Width, 1);
+                g.FillRectangle(edge, crossMon.Left, y + w, crossMon.Width, 1);
+            }
+            using (var line = new SolidBrush(Color.FromArgb(200, 55, 138, 221)))
+            {
+                g.FillRectangle(line, x, crossMon.Top, w, crossMon.Height);
+                g.FillRectangle(line, crossMon.Left, y, crossMon.Width, w);
+            }
+            // 中心の印：マウスの矢印の代わりに、交わる所を短く太くする
+            int len = Ui.S(9);
+            g.FillRectangle(Brushes.White, x - 2, y - len - 1, w + 4, len * 2 + w + 2);
+            g.FillRectangle(Brushes.White, x - len - 1, y - 2, len * 2 + w + 2, w + 4);
+            using (var mark = new SolidBrush(Color.FromArgb(55, 138, 221)))
+            {
+                g.FillRectangle(mark, x - 1, y - len, w + 2, len * 2 + w);
+                g.FillRectangle(mark, x - len, y - 1, len * 2 + w, w + 2);
+            }
+        }
+
         // 最初の案内の帯と「画面全体」ボタン（撮影開始時にマウスがあった画面に出す）
         Rectangle startMon, hintRect, fullBtnRect;
         const string HintText = "ドラッグで範囲を選ぶ ／ クリックで青枠のウィンドウ";
@@ -871,6 +952,7 @@ namespace ShotCopy
             hoverWin = Rectangle.Empty;
             drag = DragMode.None;
             editing = true;
+            HideCross();
             RelayoutUi();
             Invalidate();
         }
@@ -894,7 +976,7 @@ namespace ShotCopy
             var local = new Rectangle(frame.X - vs.X, frame.Y - vs.Y, frame.Width, frame.Height);
             using (img)
             {
-                foreach (var target in new[] { screen, dimmed })
+                foreach (var target in new[] { screen, dimmed, bright })
                     using (var g = Graphics.FromImage(target))
                     {
                         // 角が丸い窓は、角の外側に後ろの画面が見えるようにする
@@ -925,7 +1007,9 @@ namespace ShotCopy
                 g.CopyFromScreen(vs.X, vs.Y, 0, 0, vs.Size, CopyPixelOperation.SourceCopy);
                 if (withCursor) Native.DrawCursor(g, vs);
             }
-            dimmed = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppRgb);
+            bright = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(bright)) g.DrawImage(screen, new Rectangle(0, 0, vs.Width, vs.Height));
+            dimmed = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(dimmed))
             {
                 g.DrawImage(screen, new Rectangle(0, 0, vs.Width, vs.Height));
@@ -1057,6 +1141,9 @@ namespace ShotCopy
             base.OnShown(e);
             Bounds = vs;
             Activate();
+            // マウスを動かす前から、いまの位置に十字の線を出す
+            Point at = PointToClient(Cursor.Position);
+            if (!editing && !hintRect.Contains(at)) { Cursor = NoCursor; UpdateCross(at, true); }
             // タイマー撮影のあとなどは、Windows に止められて前に出られず、キーがほかのアプリへ行ってしまうことがある。
             // まず確実に前に出す。それでもだめなら、この画面がキーを受け取れるようになるまで Esc だけは受け取る
             if (!Native.ForceForeground(Handle))
@@ -1414,7 +1501,7 @@ namespace ShotCopy
             if (sel.Width > 0 && sel.Height > 0)
             {
                 Rectangle sc = Rectangle.Intersect(sel, clip);
-                if (!sc.IsEmpty) g.DrawImage(screen, sc, sc, GraphicsUnit.Pixel);
+                if (!sc.IsEmpty) g.DrawImage(!editing && bright != null ? bright : screen, sc, sc, GraphicsUnit.Pixel);
                 Ui.Setup(g);
                 g.SetClip(sel);
                 foreach (var s in shapes) if (s != editingText) s.Draw(g);
@@ -1436,6 +1523,7 @@ namespace ShotCopy
                         using (var p = new Pen(Color.FromArgb(55, 138, 221), Ui.S(1.5f))) g.DrawRectangle(p, h);
                     }
                 }
+                DrawCross(g);
                 if (!editing || drag == DragMode.Resize) DrawSizeLabel(g);
 
                 if (selected != null && selected != editingText)
@@ -1469,11 +1557,14 @@ namespace ShotCopy
                 if (!hoverWin.IsEmpty && drag == DragMode.None)
                 {
                     Rectangle hc = Rectangle.Intersect(hoverWin, clip);
-                    if (!hc.IsEmpty) g.DrawImage(screen, hc, hc, GraphicsUnit.Pixel);
+                    if (!hc.IsEmpty) g.DrawImage(bright ?? screen, hc, hc, GraphicsUnit.Pixel);
                     var hr = hoverWin; hr.Inflate(-Ui.S(1), -Ui.S(1));
                     using (var p = new Pen(Color.FromArgb(55, 138, 221), Ui.S(3))) g.DrawRectangle(p, hr);
                 }
-                DrawHint(g);
+                DrawCross(g);
+                // ドラッグで範囲を選んでいる間は帯を出さない（十字の線の帯だけを描き直すので、
+                // 一部が消え残って縞模様にならないように。押した瞬間の全体の描き直しで、まとめて消える）
+                if (drag != DragMode.Select) DrawHint(g);
             }
 
             if (editing)
@@ -2139,8 +2230,9 @@ namespace ShotCopy
                     Rectangle old = sel;
                     sel = Geo.Norm(downPt, p);
                     Rectangle inv = old.IsEmpty ? new Rectangle(0, 0, vs.Width, vs.Height) : Rectangle.Union(old, sel);
-                    inv.Inflate(Ui.S(10), Ui.S(40));
+                    inv.Inflate(Ui.S(160), Ui.S(40));   // 横は、範囲より長い大きさの表示も消し残さない幅
                     Invalidate(inv);
+                    UpdateCross(p, true);
                     return;
                 }
                 case DragMode.MoveToolbar:
@@ -2236,8 +2328,11 @@ namespace ShotCopy
             {
                 int hh = HintHit(p);
                 if (hh != hoverHint) { hoverHint = hh; Invalidate(HintArea); }
-                Cursor want = hh >= 0 ? Cursors.Hand : Cursors.Cross;
+                // 帯や秒数の一覧の上では線を消して、マウスの矢印を出す（ボタンを押しやすいように）
+                bool cross = hh < 0 && !hintRect.Contains(p) && !(timerListOpen && timerListRect.Contains(p));
+                Cursor want = hh >= 0 ? Cursors.Hand : cross ? NoCursor : Cursors.Cross;
                 if (Cursor != want) Cursor = want;
+                UpdateCross(p, cross);
 
                 // ウィンドウの上にマウスがあれば、その枠を明るく表示する（案内の帯の上では出さない）
                 Rectangle w = hintRect.Contains(p) ? Rectangle.Empty : WindowAt(p);
@@ -2305,6 +2400,7 @@ namespace ShotCopy
                     r.Intersect(new Rectangle(0, 0, vs.Width, vs.Height));
                     sel = r;
                     editing = true;
+                    HideCross();
                     RelayoutUi();
                     Invalidate();
                     UpdateCursor(p);
@@ -3307,6 +3403,7 @@ namespace ShotCopy
             {
                 if (!keepScreen || imageMode) screen.Dispose();   // 長い画像のときの screen は、見えている部分の写し（画像そのものは ShotFlow が持つ）
                 dimmed.Dispose();
+                if (bright != null) bright.Dispose();
                 uiFont.Dispose(); uiBold.Dispose(); hintFont.Dispose();
             }
             base.Dispose(disposing);
