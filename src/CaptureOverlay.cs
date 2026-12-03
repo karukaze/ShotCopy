@@ -2017,15 +2017,20 @@ namespace ShotCopy
             Rectangle mon = MonitorOf(sel);
             int cx = Math.Max(mon.Left + 2, Math.Min(target.Left + (target.Width - w) / 2, mon.Right - w - 2));
             int cy = Math.Max(mon.Top + 2, Math.Min(target.Top + (target.Height - h) / 2, mon.Bottom - h - 2));
+            // 一覧が開いていて、帯の上下に入らないときは、一覧ごとよけた上か下に出す
+            Rectangle both = popupOpen ? Rectangle.Union(avoid, popupRect) : avoid;
             var tries = new[] {
                 new Rectangle(cx, avoid.Bottom + gap, w, h),
                 new Rectangle(cx, avoid.Top - h - gap, w, h),
                 new Rectangle(avoid.Right + gap, cy, w, h),
-                new Rectangle(avoid.Left - w - gap, cy, w, h) };
+                new Rectangle(avoid.Left - w - gap, cy, w, h),
+                new Rectangle(cx, both.Top - h - gap, w, h),
+                new Rectangle(cx, both.Bottom + gap, w, h) };
             var blockers = new List<Rectangle> { toolbarRect };
             if (!menuRect.IsEmpty) blockers.Add(menuRect);
             if (popupOpen) blockers.Add(popupRect);
-            Rectangle r = tries[0];
+            // どこにも入らないときも、画面（窓）の内側に収める（下で切れないように）
+            Rectangle r = new Rectangle(cx, Math.Max(mon.Top + 2, Math.Min(avoid.Bottom + gap, mon.Bottom - h - 2)), w, h);
             foreach (var t in tries)
             {
                 if (t.Left < mon.Left || t.Top < mon.Top || t.Right > mon.Right || t.Bottom > mon.Bottom) continue;
@@ -2044,6 +2049,8 @@ namespace ShotCopy
                 || it.Kind == ItemKind.MenuUp || it.Kind == ItemKind.MenuDown;
             // 一覧が開いているときは、その一覧のボタンの名前は出さない（一覧に重ねない）
             if (inMenu && popupOpen && popupForShape) return;
+            // 色・大きさの一覧を開いている間は、色のボタンの長い説明は出さない
+            if (it.Kind == ItemKind.Color && popupOpen && !popupForShape && popup == PopupKind.ColorSize) return;
             DrawTip(g, it.Kind == ItemKind.Color ? ColorButtonTip() : it.Label, it.R, inMenu ? menuRect : toolbarRect);
         }
 
