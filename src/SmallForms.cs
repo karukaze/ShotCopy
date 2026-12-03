@@ -38,15 +38,18 @@ namespace ShotCopy
             DoubleBuffered = true;
             Opacity = 0.94;
             // 横長の角丸：左に大きな数字（青い丸の中）、まん中に「秒後に撮ります」、右に「× やめる」
-            int w = Ui.S(300), h = Ui.S(64);
+            int cw = Ui.IconNameKeyWidth(CloseIcon, CloseGap, CloseText, subFont, CloseKey) + Ui.S(22);
+            int w = Ui.S(210) + cw, h = Ui.S(64);
             Size = new Size(w, h);
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(wa.Right - w - Ui.S(24), wa.Bottom - h - Ui.S(24));
             using (var p = Ui.Round(new RectangleF(0, 0, w, h), h / 2f)) Region = new Region(p);
-            cancelRect = new Rectangle(w - Ui.S(104), Ui.S(13), Ui.S(90), h - Ui.S(26));
+            cancelRect = new Rectangle(w - Ui.S(14) - cw, Ui.S(13), cw, h - Ui.S(26));
         }
 
         readonly Rectangle cancelRect;
+        const int CloseIcon = 18, CloseGap = 3;
+        const string CloseText = "やめる", CloseKey = "Esc";
         // 「× やめる」の画面上の位置（ここだけクリックを受け取る窓を重ねる）
         public Rectangle CancelScreenRect { get { return new Rectangle(Left + cancelRect.X, Top + cancelRect.Y, cancelRect.Width, cancelRect.Height); } }
 
@@ -79,11 +82,8 @@ namespace ShotCopy
             TextRenderer.DrawText(g, "Ctrl ですぐ撮る", keyFont, new Rectangle(tx, Height / 2 + Ui.S(2), tw, Height / 2 - Ui.S(8)), Color.FromArgb(175, 175, 185), TextFormatFlags.Left | TextFormatFlags.Top);
             // × やめる（範囲を選ぶ画面の「× やめる」と同じ見た目）
             using (var b = new SolidBrush(Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, cancelRect, Ui.S(8));
-            int xs = Ui.S(13);
-            var xr = new Rectangle(cancelRect.Left + Ui.S(12), cancelRect.Top + (cancelRect.Height - xs) / 2, xs, xs);
-            Icons.Close(g, xr, Color.White);
-            var xt = new Rectangle(xr.Right + Ui.S(4), cancelRect.Top, cancelRect.Right - xr.Right - Ui.S(8), cancelRect.Height);
-            TextRenderer.DrawText(g, "やめる", subFont, xt, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Ui.DrawIconNameKey(g, cancelRect, CloseIcon, CloseGap, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); },
+                CloseText, subFont, CloseKey, Color.White, Ui.KeyOnDark);
         }
 
         protected override void Dispose(bool disposing)

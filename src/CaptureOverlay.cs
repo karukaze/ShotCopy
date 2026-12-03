@@ -774,9 +774,9 @@ namespace ShotCopy
 
         // 最初の案内の帯と「画面全体」ボタン（撮影開始時にマウスがあった画面に出す）
         Rectangle startMon, hintRect, fullBtnRect;
-        const string HintText = "ドラッグで範囲を選ぶ ／ クリックで青枠のウィンドウ";
+        const string HintText = "ドラッグで範囲 ／ クリックでウィンドウ";
         const string PickHintText = "つなげて撮る：スクロールする部分をドラッグで選ぶ";
-        const string CloseText = "やめる (Esc)";
+        const string CloseText = "やめる", FullText = "画面全体";
         string CurHintText { get { return PickOnly ? PickHintText : HintText; } }
         // タイマーで撮ったときは、帯は短いまま、その下に別の小さな案内を出す
         const string TimerNoticeText = "タイマーで撮りました。範囲を選んでください";
@@ -839,15 +839,13 @@ namespace ShotCopy
         void LayoutHint()
         {
             Size ts = TextRenderer.MeasureText(CurHintText, hintFont);
-            Size bs = TextRenderer.MeasureText("画面全体", hintFont);
-            Size tms = TextRenderer.MeasureText(TimerLabel(10), hintFont);
-            int pad = Ui.S(16), btnW = bs.Width + Ui.S(46), btnH = ts.Height + Ui.S(12);
-            int timerW = tms.Width + Ui.S(42), dropW = Ui.S(28);
-            int closeW = TextRenderer.MeasureText(CloseText, hintFont).Width + Ui.S(40);
-            int scrollW = TextRenderer.MeasureText(ScrollBtnText, hintFont).Width + Ui.S(46);
+            int pad = Ui.S(16), btnW = BarButtonWidth(BarIcon, FullText, "Enter"), btnH = ts.Height + Ui.S(12);
+            int timerW = BarButtonWidth(BarIcon, TimerLabel(10), "T"), dropW = Ui.S(28);
+            int closeW = BarButtonWidth(CloseIcon, CloseText, "Esc");
+            int scrollW = BarButtonWidth(BarIcon, ScrollBtnText, "S");
             // 「前回の範囲」は、前に撮った範囲があるときだけ出す
             bool hasLast = !LastArea.IsEmpty && !imageMode;
-            int sameW = hasLast ? TextRenderer.MeasureText(SameBtnText, hintFont).Width + Ui.S(46) : 0;
+            int sameW = hasLast ? BarButtonWidth(BarIcon, SameBtnText, "L") : 0;
             int w = pad + ts.Width + Ui.S(14) + btnW + Ui.S(8) + (hasLast ? sameW + Ui.S(8) : 0) + timerW + dropW + Ui.S(8) + scrollW + Ui.S(8) + closeW + Ui.S(8), h = btnH + Ui.S(16);
             if (PickOnly) w = pad + ts.Width + Ui.S(14) + closeW + Ui.S(8);   // つなげて撮る：案内と「やめる」だけ
             hintRect = new Rectangle(startMon.Left + (startMon.Width - w) / 2, startMon.Top + Ui.S(28), w, h);
@@ -908,8 +906,8 @@ namespace ShotCopy
                 Rectangle btn = hoverHint == 0 ? fullBtnRect : hoverHint == 1 ? timerBtnRect : hoverHint == 2 ? timerDropRect
                               : hoverHint == 3 ? closeBtnRect : hoverHint == 4 ? scrollBtnRect : sameBtnRect;
                 if (s == null || btn.IsEmpty) return Rectangle.Empty;
-                Size sz = TextRenderer.MeasureText(s, uiFont);
-                int w = sz.Width + Ui.S(16), h = sz.Height + Ui.S(10);
+                string key, name = Ui.SplitKey(s, out key);
+                int w = Ui.NameKeyWidth(name, uiFont, key) + Ui.S(20), h = TextRenderer.MeasureText(s, uiFont).Height + Ui.S(10);
                 int x = Math.Max(startMon.Left + 4, Math.Min(btn.Left + (btn.Width - w) / 2, startMon.Right - w - 4));
                 return new Rectangle(x, hintRect.Bottom + Ui.S(6), w, h);
             }
@@ -1101,8 +1099,8 @@ namespace ShotCopy
             Cursor = Cursors.Cross;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             HandleCreated += delegate { Native.RoundCorners(Handle); };
-            Size bs = TextRenderer.MeasureText(BackText, uiFont);
-            backRect = new Rectangle(vs.Width - Ui.S(16) - (bs.Width + Ui.S(28)), (HeaderH - Ui.S(34)) / 2, bs.Width + Ui.S(28), Ui.S(34));
+            int backW = Ui.NameKeyWidth(BackText, uiFont, BackKey) + Ui.S(28);
+            backRect = new Rectangle(vs.Width - Ui.S(16) - backW, (HeaderH - Ui.S(34)) / 2, backW, Ui.S(34));
             // 横はまん中、縦は上から
             imgOffX = ScrollLeft;
             imgOffY = ScrollTop;
@@ -1604,15 +1602,21 @@ namespace ShotCopy
             g.DrawString(s, uiFont, Brushes.White, sel.Left + Ui.S(5), ly + Ui.S(1));
         }
 
+        // 帯のボタンの中身：アイコン・名前・小さなキーの名前を、ひとまとまりにしてボタンのまん中に置く
+        const int BarIcon = 18, CloseIcon = 20;   // アイコンの大きさ（× は線が内側に寄っているので、少し大きくする）
+        static int BarIconGap(int icon) { return icon == CloseIcon ? 3 : 5; }
+        int BarButtonWidth(int icon, string label, string key) { return Ui.IconNameKeyWidth(icon, BarIconGap(icon), label, hintFont, key) + Ui.S(24); }
+
+        void DrawBarContent(Graphics g, Rectangle r, int icon, Action<Rectangle> drawIcon, string label, string key, Color keyInk)
+        {
+            Ui.DrawIconNameKey(g, r, icon, BarIconGap(icon), drawIcon, label, hintFont, key, Color.White, keyInk);
+        }
+
         // × やめる（Esc と同じ。Esc を知らない人でも閉じられるように）
         void DrawCloseButton(Graphics g)
         {
             using (var b = new SolidBrush(hoverHint == 3 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, closeBtnRect, Ui.S(8));
-            int xs = Ui.S(14);
-            var xr = new Rectangle(closeBtnRect.Left + Ui.S(12), closeBtnRect.Top + (closeBtnRect.Height - xs) / 2, xs, xs);
-            Icons.Close(g, xr, Color.White);
-            var xtr = new Rectangle(xr.Right + Ui.S(4), closeBtnRect.Top, closeBtnRect.Right - xr.Right - Ui.S(10), closeBtnRect.Height);
-            TextRenderer.DrawText(g, CloseText, hintFont, xtr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            DrawBarContent(g, closeBtnRect, CloseIcon, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); }, CloseText, "Esc", Ui.KeyOnDark);
         }
 
         void DrawHint(Graphics g)
@@ -1624,11 +1628,7 @@ namespace ShotCopy
             if (PickOnly) { DrawCloseButton(g); return; }
 
             using (var b = new SolidBrush(hoverHint == 0 ? Color.FromArgb(18, 78, 140) : Ui.Accent)) Ui.FillRound(g, b, fullBtnRect, Ui.S(8));
-            int isz = Ui.S(18);
-            var ir = new Rectangle(fullBtnRect.Left + Ui.S(12), fullBtnRect.Top + (fullBtnRect.Height - isz) / 2, isz, isz);
-            Icons.Monitor(g, ir, Color.White);
-            var br = new Rectangle(ir.Right + Ui.S(4), fullBtnRect.Top, fullBtnRect.Right - ir.Right - Ui.S(10), fullBtnRect.Height);
-            TextRenderer.DrawText(g, "画面全体", hintFont, br, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            DrawBarContent(g, fullBtnRect, BarIcon, delegate(Rectangle ir) { Icons.Monitor(g, ir, Color.White); }, FullText, "Enter", Ui.KeyOnBlue);
 
             // タイマー ○秒 ｜ ▾
             var tall = Rectangle.Union(timerBtnRect, timerDropRect);
@@ -1638,10 +1638,7 @@ namespace ShotCopy
                 var hr = hoverHint == 1 ? timerBtnRect : timerDropRect;
                 using (var b = new SolidBrush(Color.FromArgb(95, 95, 102))) Ui.FillRound(g, b, hr, Ui.S(8));
             }
-            var tir = new Rectangle(timerBtnRect.Left + Ui.S(12), timerBtnRect.Top + (timerBtnRect.Height - isz) / 2, isz, isz);
-            Icons.Timer(g, tir, Color.White);
-            var tbr = new Rectangle(tir.Right + Ui.S(4), timerBtnRect.Top, timerBtnRect.Right - tir.Right - Ui.S(8), timerBtnRect.Height);
-            TextRenderer.DrawText(g, TimerLabel(Settings.TimerSeconds), hintFont, tbr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            DrawBarContent(g, timerBtnRect, BarIcon, delegate(Rectangle ir) { Icons.Timer(g, ir, Color.White); }, TimerLabel(Settings.TimerSeconds), "T", Ui.KeyOnDark);
             using (var p = new Pen(Color.FromArgb(120, 120, 128), 1))
                 g.DrawLine(p, timerDropRect.Left, timerDropRect.Top + Ui.S(7), timerDropRect.Left, timerDropRect.Bottom - Ui.S(7));
             int cs = Ui.S(12);
@@ -1651,19 +1648,16 @@ namespace ShotCopy
             if (!sameBtnRect.IsEmpty)
             {
                 using (var b = new SolidBrush(hoverHint == 5 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, sameBtnRect, Ui.S(8));
-                var mir = new Rectangle(sameBtnRect.Left + Ui.S(12), sameBtnRect.Top + (sameBtnRect.Height - isz) / 2, isz, isz);
-                Icons.Region(g, mir, Color.White);
-                using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, mir.X + mir.Width * 9f / 24f, mir.Y + mir.Height * 9f / 24f, mir.Width * 6f / 24f, mir.Height * 6f / 24f);
-                var mtr = new Rectangle(mir.Right + Ui.S(4), sameBtnRect.Top, sameBtnRect.Right - mir.Right - Ui.S(10), sameBtnRect.Height);
-                TextRenderer.DrawText(g, SameBtnText, hintFont, mtr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                DrawBarContent(g, sameBtnRect, BarIcon, delegate(Rectangle ir)
+                {
+                    Icons.Region(g, ir, Color.White);
+                    using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, ir.X + ir.Width * 9f / 24f, ir.Y + ir.Height * 9f / 24f, ir.Width * 6f / 24f, ir.Height * 6f / 24f);
+                }, SameBtnText, "L", Ui.KeyOnDark);
             }
 
             // つなげて撮る
             using (var b = new SolidBrush(hoverHint == 4 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, scrollBtnRect, Ui.S(8));
-            var sir = new Rectangle(scrollBtnRect.Left + Ui.S(12), scrollBtnRect.Top + (scrollBtnRect.Height - isz) / 2, isz, isz);
-            Icons.Scroll(g, sir, Color.White);
-            var sbr = new Rectangle(sir.Right + Ui.S(4), scrollBtnRect.Top, scrollBtnRect.Right - sir.Right - Ui.S(10), scrollBtnRect.Height);
-            TextRenderer.DrawText(g, ScrollBtnText, hintFont, sbr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            DrawBarContent(g, scrollBtnRect, BarIcon, delegate(Rectangle ir) { Icons.Scroll(g, ir, Color.White); }, ScrollBtnText, "S", Ui.KeyOnDark);
 
             DrawCloseButton(g);
 
@@ -1680,7 +1674,8 @@ namespace ShotCopy
             if (!tip.IsEmpty)
             {
                 using (var b = new SolidBrush(Color.FromArgb(240, 40, 40, 40))) Ui.FillRound(g, b, tip, Ui.S(6));
-                TextRenderer.DrawText(g, HintTipText(hoverHint), uiFont, tip, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                string tipKey, tipName = Ui.SplitKey(HintTipText(hoverHint), out tipKey);
+                Ui.DrawNameKeyCentered(g, tipName, uiFont, tipKey, tip, Color.White, Ui.KeyOnDark);
             }
 
             if (timerListOpen)
@@ -1856,8 +1851,8 @@ namespace ShotCopy
                     if (ph.Index == 0) Icons.Copy(g, ir, qc); else if (quit) Icons.Close(g, Rectangle.Inflate(ir, -Ui.S(2), -Ui.S(2)), qc); else Icons.Download(g, ir, qc);
                     var tr = new Rectangle(ir.Right + Ui.S(10), r.Top, r.Right - ir.Right - Ui.S(22), r.Height);
                     TextRenderer.DrawText(g, CopyNameAt(ph.Index), uiBold, tr, qc, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-                    TextRenderer.DrawText(g, CopyKeyAt(ph.Index), uiFont, new Rectangle(r.Left, r.Top, r.Width - Ui.S(12), r.Height),
-                        Color.FromArgb(90, 90, 90), TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                    TextRenderer.DrawText(g, CopyKeyAt(ph.Index), Ui.KeyFont, new Rectangle(r.Left, r.Top, r.Width - Ui.S(12), r.Height),
+                        Ui.KeyOnLight, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
                     continue;
                 }
                 if (ph.Type == 0 || ph.Type == 3)
@@ -2017,8 +2012,8 @@ namespace ShotCopy
         void DrawTip(Graphics g, string text, Rectangle target, Rectangle avoid)
         {
             Ui.Setup(g);
-            var sz = TextRenderer.MeasureText(text, uiFont);
-            int w = sz.Width + Ui.S(14), h = sz.Height + Ui.S(8), gap = Ui.S(6);
+            string key, name = Ui.SplitKey(text, out key);
+            int w = Ui.NameKeyWidth(g, name, uiFont, key) + Ui.S(18), h = TextRenderer.MeasureText(text, uiFont).Height + Ui.S(8), gap = Ui.S(6);
             Rectangle mon = MonitorOf(sel);
             int cx = Math.Max(mon.Left + 2, Math.Min(target.Left + (target.Width - w) / 2, mon.Right - w - 2));
             int cy = Math.Max(mon.Top + 2, Math.Min(target.Top + (target.Height - h) / 2, mon.Bottom - h - 2));
@@ -2040,7 +2035,7 @@ namespace ShotCopy
             }
             lastTipRect = r;
             using (var b = new SolidBrush(Color.FromArgb(235, 40, 40, 40))) Ui.FillRound(g, b, r, Ui.S(6));
-            TextRenderer.DrawText(g, text, uiFont, r, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            Ui.DrawNameKeyCentered(g, name, uiFont, key, r, Color.White, Ui.KeyOnDark);
         }
 
         void DrawTooltip(Graphics g, UiItem it)
@@ -3257,7 +3252,7 @@ namespace ShotCopy
         Rectangle backRect;
         bool hoverBack, headerDrag;
         Point headerDragOffset;
-        const string BackText = "確認画面に戻る (Esc)";
+        const string BackText = "確認画面に戻る", BackKey = "Esc";
 
         void DrawImageHeader(Graphics g)
         {
@@ -3279,7 +3274,7 @@ namespace ShotCopy
             TextRenderer.DrawText(g, sub, uiFont, new Rectangle(tx, Ui.S(28), tw, Ui.S(22)), Color.FromArgb(80, 80, 80), flags);
             using (var b = new SolidBrush(hoverBack ? Color.FromArgb(240, 240, 240) : Color.White)) Ui.FillRound(g, b, backRect, Ui.S(8));
             using (var p = new Pen(Color.FromArgb(200, 200, 205), 1)) Ui.DrawRound(g, p, backRect, Ui.S(8));
-            TextRenderer.DrawText(g, BackText, uiFont, backRect, Color.FromArgb(25, 25, 25), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Ui.DrawNameKeyCentered(g, BackText, uiFont, BackKey, backRect, Color.FromArgb(25, 25, 25), Ui.KeyOnLight);
         }
 
         int ScrollTop { get { return HeaderH + Ui.S(16); } }          // 画像の上端を、この位置より下には下げない

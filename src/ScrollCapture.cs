@@ -428,6 +428,7 @@ namespace ShotCopy
         readonly int imgW, imgH;
         readonly Rectangle viewRect, closeRect;
         const int BtnCount = 4;
+        const int CloseIcon = 18, CloseGap = 3;
         readonly Rectangle[] btnRects = new Rectangle[BtnCount];
         static readonly string[] BtnNames = { "コピーして閉じる", "コピーして、保存もする", "コピーして、名前を付けて保存...", "やめる" };
         static readonly string[] BtnKeys = { "Enter", "Ctrl+S", "", "Esc" };
@@ -435,7 +436,6 @@ namespace ShotCopy
         readonly Font titleFont = new Font("Yu Gothic UI", 11f, FontStyle.Bold);
         readonly Font subFont = new Font("Yu Gothic UI", 9.5f);
         readonly Font btnFont = new Font("Yu Gothic UI", 10f, FontStyle.Bold);
-        readonly Font keyFont = new Font("Yu Gothic UI", 9f);
         int scroll, hover = -1;   // hover: 0..3 = ボタン、4 = つまみ、5 = 書き込む、7 = ×
         bool dragThumb, dragWindow;
         int dragStartY, dragStartScroll;
@@ -478,7 +478,8 @@ namespace ShotCopy
             int btnTotal = 0;
             for (int i = 0; i < BtnCount; i++)
             {
-                bw[i] = TextRenderer.MeasureText(BtnNames[i], btnFont).Width + TextRenderer.MeasureText(BtnKeys[i], keyFont).Width + Ui.S(40);
+                bw[i] = (BtnChoice[i] == Choice.Cancel ? Ui.IconNameKeyWidth(CloseIcon, CloseGap, BtnNames[i], btnFont, BtnKeys[i])
+                                                       : Ui.NameKeyWidth(BtnNames[i], btnFont, BtnKeys[i])) + Ui.S(36);
                 btnTotal += bw[i] + (i > 0 ? gap : 0);
             }
             // 左端の「書き込む」（いつもの書き込みの道具で、矢印や番号を足せる）
@@ -649,7 +650,7 @@ namespace ShotCopy
 
             // × （やめる）
             if (hover == 7) using (var b = new SolidBrush(BtnHover)) Ui.FillRound(g, b, closeRect, Ui.S(8));
-            int xs = Ui.S(14);
+            int xs = Ui.S(CloseIcon + 2);
             Icons.Close(g, new Rectangle(closeRect.Left + (closeRect.Width - xs) / 2, closeRect.Top + (closeRect.Height - xs) / 2, xs, xs), SubInk);
 
             // 画像（見えている部分だけを元の画像から切り出して描く）
@@ -693,17 +694,16 @@ namespace ShotCopy
                 Color fill = primary ? (hover == i ? Color.FromArgb(18, 78, 140) : Ui.Accent) : (hover == i ? BtnHover : Bg);
                 using (var b = new SolidBrush(fill)) Ui.FillRound(g, b, r, Ui.S(8));
                 if (!primary) using (var p = new Pen(Line, 1)) Ui.DrawRound(g, p, r, Ui.S(8));
-                Size ns = TextRenderer.MeasureText(BtnNames[i], btnFont), ks = TextRenderer.MeasureText(BtnKeys[i], keyFont);
-                int keyGap = ks.Width > 0 ? Ui.S(8) : 0;   // キーがない項目は、名前だけを真ん中に
-                int cx = r.Left + (r.Width - ns.Width - keyGap - ks.Width) / 2;
-                TextRenderer.DrawText(g, BtnNames[i], btnFont, new Rectangle(cx, r.Top, ns.Width, r.Height), primary ? Color.White : Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                if (ks.Width > 0) TextRenderer.DrawText(g, BtnKeys[i], keyFont, new Rectangle(cx + ns.Width + keyGap, r.Top, ks.Width, r.Height), primary ? Color.FromArgb(215, 230, 250) : SubInk, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                Color ink = primary ? Color.White : Ink, keyInk = primary ? Ui.KeyOnBlue : dark ? Ui.KeyOnDark : Ui.KeyOnLight;
+                if (BtnChoice[i] == Choice.Cancel)
+                    Ui.DrawIconNameKey(g, r, CloseIcon, CloseGap, delegate(Rectangle ir) { Icons.Close(g, ir, ink); }, BtnNames[i], btnFont, BtnKeys[i], ink, keyInk);
+                else Ui.DrawNameKeyCentered(g, BtnNames[i], btnFont, BtnKeys[i], r, ink, keyInk);
             }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { titleFont.Dispose(); subFont.Dispose(); btnFont.Dispose(); keyFont.Dispose(); }
+            if (disposing) { titleFont.Dispose(); subFont.Dispose(); btnFont.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -761,7 +761,8 @@ namespace ShotCopy
         bool warn;
         readonly Rectangle doneRect, cancelRect;
         int hover = -1;   // 0=ここまで 1=やめる
-        const string DoneText = "ここまで (Enter)", CancelText = "やめる (Esc)";
+        const string DoneText = "ここまで", DoneKey = "Enter", CancelText = "やめる", CancelKey = "Esc";
+        const int CloseIcon = 18, CloseGap = 3;
 
         public ScrollPanelForm(Rectangle area)
         {
@@ -773,8 +774,8 @@ namespace ShotCopy
             DoubleBuffered = true;
             Opacity = 0.96;
             int h = Ui.S(68);
-            int doneW = TextRenderer.MeasureText(DoneText, bold).Width + Ui.S(32);
-            int cancelW = TextRenderer.MeasureText(CancelText, font).Width + Ui.S(46);
+            int doneW = Ui.NameKeyWidth(DoneText, bold, DoneKey) + Ui.S(32);
+            int cancelW = Ui.IconNameKeyWidth(CloseIcon, CloseGap, CancelText, font, CancelKey) + Ui.S(24);
             int textW = TextRenderer.MeasureText("これ以上は長くできません。「ここまで」を押してください", bold).Width;
             int w = Ui.S(18) + textW + Ui.S(16) + doneW + Ui.S(8) + cancelW + Ui.S(12);
             Size = new Size(w, h);
@@ -829,14 +830,11 @@ namespace ShotCopy
             TextRenderer.DrawText(g, length.Length > 0 ? length : "範囲の中をスクロールすると、自動でつなぎます", sub, r2, Color.FromArgb(200, 200, 206), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis);
 
             using (var b = new SolidBrush(hover == 0 ? Color.FromArgb(18, 78, 140) : Ui.Accent)) Ui.FillRound(g, b, doneRect, Ui.S(8));
-            TextRenderer.DrawText(g, DoneText, bold, doneRect, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Ui.DrawNameKeyCentered(g, DoneText, bold, DoneKey, doneRect, Color.White, Ui.KeyOnBlue);
 
             using (var b = new SolidBrush(hover == 1 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, cancelRect, Ui.S(8));
-            int xs = Ui.S(13);
-            var xr = new Rectangle(cancelRect.Left + Ui.S(12), cancelRect.Top + (cancelRect.Height - xs) / 2, xs, xs);
-            Icons.Close(g, xr, Color.White);
-            var xt = new Rectangle(xr.Right + Ui.S(4), cancelRect.Top, cancelRect.Right - xr.Right - Ui.S(10), cancelRect.Height);
-            TextRenderer.DrawText(g, CancelText, font, xt, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Ui.DrawIconNameKey(g, cancelRect, CloseIcon, CloseGap, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); },
+                CancelText, font, CancelKey, Color.White, Ui.KeyOnDark);
         }
 
         int HitButton(Point p) { return doneRect.Contains(p) ? 0 : cancelRect.Contains(p) ? 1 : -1; }

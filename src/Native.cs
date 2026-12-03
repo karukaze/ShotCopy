@@ -343,6 +343,69 @@ namespace ShotCopy
         }
         public static int S(float v) { return (int)Math.Round(v * Scale); }
 
+        // ---------- 「名前 ＋ 小さく薄いキーの名前」（ボタンや説明の吹き出しで、同じ見た目にそろえる） ----------
+        public static readonly Font KeyFont = new Font("Yu Gothic UI", 9.5f, FontStyle.Bold);
+        public static readonly Color KeyOnDark = Color.FromArgb(185, 185, 194);
+        public static readonly Color KeyOnBlue = Color.FromArgb(190, 215, 245);
+        public static readonly Color KeyOnLight = Color.FromArgb(125, 125, 132);
+        const TextFormatFlags LineFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+
+        // 「やめる（Esc）」「元に戻す (Ctrl+Z)」のような名前を、名前とキーに分ける。キーがなければ key は空
+        public static string SplitKey(string label, out string key)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(label, @"^(.*?)\s*[（(]((?:Ctrl|Shift|Alt|Enter|Esc|[A-Z])[A-Za-z0-9+/ ]*)[）)]$");
+            key = m.Success ? m.Groups[2].Value : "";
+            return m.Success ? m.Groups[1].Value : label;
+        }
+
+        // 文字の幅は、描く先（g）に合わせて測る（測り方がずれると、名前とキーの間が空きすぎる）
+        static int TextW(Graphics g, string s, Font f)
+        {
+            return TextRenderer.MeasureText(g, s, f, new Size(int.MaxValue, int.MaxValue), LineFlags).Width;
+        }
+
+        public static int NameKeyWidth(Graphics g, string name, Font f, string key)
+        {
+            return TextW(g, name, f) + (key.Length > 0 ? S(6) + TextW(g, key, KeyFont) : 0);
+        }
+
+        // まだ描く先がないとき（大きさを決めるとき）は、画面に合わせて測る
+        public static int NameKeyWidth(string name, Font f, string key)
+        {
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) return NameKeyWidth(g, name, f, key);
+        }
+
+        // x から右へ描く。縦は area のまん中
+        public static void DrawNameKey(Graphics g, string name, Font f, string key, int x, Rectangle area, Color ink, Color keyInk)
+        {
+            int nw = TextW(g, name, f);
+            TextRenderer.DrawText(g, name, f, new Rectangle(x, area.Top, nw + 2, area.Height), ink, LineFlags);
+            if (key.Length > 0)
+                TextRenderer.DrawText(g, key, KeyFont, new Rectangle(x + nw + S(6), area.Top + S(1), TextW(g, key, KeyFont) + 2, area.Height), keyInk, LineFlags);
+        }
+
+        // area のまん中に描く
+        public static void DrawNameKeyCentered(Graphics g, string name, Font f, string key, Rectangle area, Color ink, Color keyInk)
+        {
+            DrawNameKey(g, name, f, key, area.Left + (area.Width - NameKeyWidth(g, name, f, key)) / 2, area, ink, keyInk);
+        }
+
+        // 「アイコン ＋ 名前 ＋ キー」をひとまとまりにして、area のまん中に置く
+        public static int IconNameKeyWidth(Graphics g, int icon, int gap, string name, Font f, string key)
+        {
+            return S(icon) + S(gap) + NameKeyWidth(g, name, f, key);
+        }
+        public static int IconNameKeyWidth(int icon, int gap, string name, Font f, string key)
+        {
+            return S(icon) + S(gap) + NameKeyWidth(name, f, key);
+        }
+        public static void DrawIconNameKey(Graphics g, Rectangle area, int icon, int gap, Action<Rectangle> drawIcon, string name, Font f, string key, Color ink, Color keyInk)
+        {
+            int isz = S(icon), x = area.Left + (area.Width - IconNameKeyWidth(g, icon, gap, name, f, key)) / 2;
+            drawIcon(new Rectangle(x, area.Top + (area.Height - isz) / 2, isz, isz));
+            DrawNameKey(g, name, f, key, x + isz + S(gap), area, ink, keyInk);
+        }
+
         public static GraphicsPath Round(RectangleF r, float rad)
         {
             var p = new GraphicsPath();
