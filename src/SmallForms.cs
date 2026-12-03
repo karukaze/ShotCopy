@@ -217,11 +217,12 @@ namespace ShotCopy
         }
 
         // 保存先を短く表示（標準なら「ピクチャ ＞ ShotCopy」）
-        static string FolderLabel(string path)
+        static string FolderLabel(string path) { return FolderName(Path.GetDirectoryName(path)); }
+        public static string FolderName(string dir)
         {
-            string dir = Path.GetDirectoryName(path);
             if (string.Equals(dir, Settings.DefaultSaveFolder, StringComparison.OrdinalIgnoreCase)) return "ピクチャ ＞ ShotCopy";
             string name = Path.GetFileName(dir), parent = Path.GetFileName(Path.GetDirectoryName(dir) ?? "");
+            if (string.IsNullOrEmpty(name)) return dir;   // ドライブそのもの
             return string.IsNullOrEmpty(parent) ? name : parent + " ＞ " + name;
         }
 

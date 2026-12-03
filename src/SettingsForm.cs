@@ -187,6 +187,95 @@ namespace ShotCopy
         }
     }
 
+    // 保存先を見せる、角の丸い枠。長い場所は「\」の区切りで2行に分ける
+    class PathBox : Control
+    {
+        public PathBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+        }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); FitHeight(); Invalidate(); }
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); FitHeight(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitHeight(); }
+
+        // 1行で入るときは低く、2行に分けるときは高くする
+        void FitHeight()
+        {
+            if (Width <= 0) return;
+            int h;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) h = Ui.S(Fits(g, Text, Width - Ui.S(24)) ? 36 : 54);
+            if (Height != h) Height = h;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Ui.Setup(g);
+            g.Clear(Parent != null ? Parent.BackColor : Color.White);
+            using (var b = new SolidBrush(Color.FromArgb(244, 245, 248))) Ui.FillRound(g, b, new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(10));
+            var area = new Rectangle(Ui.S(12), 0, Width - Ui.S(24), Height);
+            Color ink = Color.FromArgb(30, 30, 30);
+            const TextFormatFlags one = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            if (Fits(g, Text, area.Width)) { TextRenderer.DrawText(g, Text, Font, area, ink, one); return; }
+            // 1行目に入る、いちばん後ろの「\」で分ける
+            int cut = -1;
+            for (int i = 0; i < Text.Length; i++)
+                if (Text[i] == '\\' && Fits(g, Text.Substring(0, i + 1), area.Width)) cut = i + 1;
+            if (cut <= 0) { TextRenderer.DrawText(g, Text, Font, area, ink, one | TextFormatFlags.PathEllipsis); return; }
+            int h = Height / 2;
+            TextRenderer.DrawText(g, Text.Substring(0, cut), Font, new Rectangle(area.Left, Ui.S(4), area.Width, h - Ui.S(2)), ink, one);
+            TextRenderer.DrawText(g, Text.Substring(cut), Font, new Rectangle(area.Left, h - Ui.S(1), area.Width, h - Ui.S(2)), ink, one | TextFormatFlags.EndEllipsis);
+        }
+
+        bool Fits(Graphics g, string s, int width)
+        {
+            return TextRenderer.MeasureText(g, s, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width <= width;
+        }
+    }
+
+    // 角の丸いボタン（ほかの画面と同じ、やわらかい形）。Primary は青い主ボタン
+    class RoundButton : Button
+    {
+        public bool Primary;
+        bool hover, down;
+        static readonly Font TextFont = new Font("Yu Gothic UI", 10f, FontStyle.Bold);   // 細いと読みにくいので太字
+
+        public RoundButton(string text)
+        {
+            Text = text;
+            Font = TextFont;
+            AutoSize = true;
+            MinimumSize = new Size(Ui.S(96), Ui.S(34));
+            Padding = new Padding(Ui.S(6), 0, Ui.S(6), 0);
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Ui.Setup(g);
+            g.Clear(Parent != null ? Parent.BackColor : Color.White);
+            var r = new Rectangle(1, 1, Width - 3, Height - 3);
+            Color fill = Primary ? (hover || down ? Color.FromArgb(18, 78, 140) : Ui.Accent)
+                                 : down ? Color.FromArgb(228, 228, 232) : hover ? Color.FromArgb(240, 240, 243) : Color.White;
+            using (var b = new SolidBrush(fill)) Ui.FillRound(g, b, r, Ui.S(8));
+            if (!Primary) using (var p = new Pen(Color.FromArgb(200, 200, 205), 1)) Ui.DrawRound(g, p, r, Ui.S(8));
+            // キーで選んでいるときは、内側に線を出す
+            if (Focused && ShowFocusCues)
+                using (var p = new Pen(Primary ? Color.White : Ui.Accent, 1)) Ui.DrawRound(g, p, Rectangle.Inflate(r, -Ui.S(3), -Ui.S(3)), Ui.S(6));
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Primary ? Color.White : Color.FromArgb(20, 20, 20),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
     class SettingsForm : Form
     {
         readonly TrayContext tray;
@@ -195,13 +284,14 @@ namespace ShotCopy
         readonly CheckBox autoStart = new CheckBox();
         readonly CheckBox autoSave = new CheckBox();
         readonly ComboBox toastBox = new ComboBox();
-        readonly ComboBox timerBox = new ComboBox();
         readonly CheckBox timerCursor = new CheckBox();
-        readonly Label folderLabel = new Label();
+        readonly PathBox folderLabel = new PathBox();
         string folder;
         readonly Font headFont = new Font("Yu Gothic UI", 10.5f, FontStyle.Bold);
         readonly Font noteFont = new Font("Yu Gothic UI", 9.5f);
-        readonly Font subFont = new Font("Yu Gothic UI", 9.5f, FontStyle.Bold);
+        readonly Font titleFont = new Font("Yu Gothic UI", 14f, FontStyle.Bold);
+        readonly ToolTip folderTip = new ToolTip();
+        Bitmap appImage;
 
         public SettingsForm(TrayContext owner)
         {
@@ -217,201 +307,203 @@ namespace ShotCopy
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Padding = new Padding(Ui.S(18), Ui.S(8), Ui.S(18), Ui.S(14));
 
-            var t = new TableLayoutPanel();
-            t.AutoSize = true; t.ColumnCount = 3; t.Dock = DockStyle.Fill;
-            for (int i = 0; i < 3; i++) t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            int row = 0;
-
             keySelect.SetValue(Settings.HotkeySelect);
             keyFull.SetValue(Settings.HotkeyFull);
             keyWindow.SetValue(Settings.HotkeyWindow);
             keyTimer.SetValue(Settings.HotkeyTimer);
             keyLast.SetValue(Settings.HotkeyLast);
 
-            // --- スクリーンショットを撮る（始め方：ショートカットかトレイのアイコン） ---
-            AddHead(t, ref row, "スクリーンショットを撮る");
-            AddKeyRow(t, ref row, "ショートカット", keySelect);
-            AddNote(t, ref row, "ノートパソコンで動かないときは、Fn キーを押したまま、このショートカットを押してください。");
-            AddTip(t, ref row, "トレイのアイコンをクリックしても撮れます。\n" +
-                               "アイコンが見えないときは、タスクバー右下の「^」を押して、ShotCopy のアイコンを\n" +
-                               "タスクバーへドラッグすると、いつでも表示されます。");
-            AddNote(t, ref row, "撮り始めると、ドラッグで範囲、クリックでウィンドウを選べます。\n" +
-                                "画面全体やタイマーは、画面の上に出るボタンから選べます。");
+            // 上にタブ、まん中に選んだタブの中身、下に「保存」「キャンセル」
+            var t = new TableLayoutPanel();
+            t.AutoSize = true; t.ColumnCount = 1; t.Dock = DockStyle.Fill;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-            // --- 起動 ---
-            AddHead(t, ref row, "起動");
+            // --- 基本：撮るショートカットと起動 ---
+            var basic = NewPage();
+            int row = 0;
+            AddHead(basic, ref row, "スクリーンショットを撮る");
+            AddKeyRow(basic, ref row, "ショートカット", keySelect);
+            AddNote(basic, ref row, "ノートパソコンで動かないときは、Fn キーも一緒に押します。\nトレイのアイコンのクリックでも撮れます。");
+            AddHead(basic, ref row, "起動");
             autoStart.Text = "パソコンを起動したら、ShotCopy も自動で起動する";
-            autoStart.AutoSize = true;
             autoStart.Checked = Settings.AutoStart;
-            autoStart.Margin = new Padding(3, Ui.S(4), 3, 0);
-            t.Controls.Add(autoStart, 0, row);
-            t.SetColumnSpan(autoStart, 3);
-            row++;
-            AddNote(t, ref row, "オフのときは、使う前にスタートメニューから ShotCopy を起動してください。");
+            AddCheck(basic, ref row, autoStart);
 
-            // --- 保存 ---
-            AddHead(t, ref row, "画像の保存");
+            // --- 保存：保存先と、コピーしたあと ---
+            var save = NewPage();
+            row = 0;
+            AddHead(save, ref row, "画像の保存先");
             folder = Settings.SaveFolder;
-            folderLabel.AutoSize = false;
-            folderLabel.AutoEllipsis = true;
-            folderLabel.Size = new Size(Ui.S(330), Ui.S(26));
-            folderLabel.TextAlign = ContentAlignment.MiddleLeft;
-            folderLabel.Margin = new Padding(3, Ui.S(6), Ui.S(8), 3);
-            folderLabel.Text = folder;
-            t.Controls.Add(folderLabel, 0, row);
-            t.SetColumnSpan(folderLabel, 2);
+            folderLabel.Size = new Size(Ui.S(520), Ui.S(36));
+            folderLabel.Margin = new Padding(3, Ui.S(6), Ui.S(8), Ui.S(4));
+            ShowFolder();
+            save.Controls.Add(folderLabel, 0, row);
+            save.SetColumnSpan(folderLabel, 3);
+            row++;
             var folderButtons = new FlowLayoutPanel();
             folderButtons.AutoSize = true; folderButtons.WrapContents = false; folderButtons.Margin = new Padding(0, Ui.S(3), 0, 0);
-            var change = new Button(); change.Text = "変更..."; change.AutoSize = true;
-            var open = new Button(); open.Text = "開く"; open.AutoSize = true;
+            var change = new RoundButton("変更...");
+            var open = new RoundButton("開く");
             change.Click += delegate { PickFolder(); };
             open.Click += delegate
             {
                 try { Directory.CreateDirectory(folder); Process.Start("explorer.exe", "\"" + folder + "\""); } catch { }
             };
-            var reset = new Button(); reset.Text = "標準に戻す"; reset.AutoSize = true;
-            reset.Click += delegate { folder = Settings.DefaultSaveFolder; folderLabel.Text = folder; };
+            var reset = new RoundButton("標準に戻す");
+            reset.Click += delegate { folder = Settings.DefaultSaveFolder; ShowFolder(); };
             folderButtons.Controls.Add(change);
             folderButtons.Controls.Add(open);
             folderButtons.Controls.Add(reset);
-            t.Controls.Add(folderButtons, 2, row);
+            save.Controls.Add(folderButtons, 0, row);
+            save.SetColumnSpan(folderButtons, 3);
             row++;
             autoSave.Text = "コピーと同時に保存する";
-            autoSave.AutoSize = true;
             autoSave.Checked = Settings.AutoSave;
-            autoSave.Margin = new Padding(3, Ui.S(4), 3, 3);
-            t.Controls.Add(autoSave, 0, row);
-            t.SetColumnSpan(autoSave, 3);
-            row++;
-
-            // --- 詳しい設定（変える人が少ないもの。最初は閉じておく） ---
-            var detToggle = new LinkLabel();
-            detToggle.Text = "▸ 詳しい設定";
-            detToggle.AutoSize = true; detToggle.Font = headFont;
-            detToggle.LinkBehavior = LinkBehavior.HoverUnderline;
-            detToggle.LinkColor = Color.FromArgb(45, 45, 45); detToggle.ActiveLinkColor = detToggle.LinkColor;
-            detToggle.Margin = new Padding(0, Ui.S(18), 0, Ui.S(2));
-            t.Controls.Add(detToggle, 0, row);
-            t.SetColumnSpan(detToggle, 3);
-            row++;
-
-            var d = new TableLayoutPanel();
-            d.AutoSize = true; d.ColumnCount = 3; d.Dock = DockStyle.Fill; d.Visible = false;
-            d.Margin = new Padding(0);
-            for (int i = 0; i < 3; i++) d.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            int drow = 0;
-
-            // 撮り方ごとのショートカット（ふだんは「なし」のままでよい）
-            AddSubHead(d, ref drow, "撮り方ごとのショートカット（必要なときだけ）");
-            AddKeyRow(d, ref drow, "画面全体を撮る", keyFull);
-            AddKeyRow(d, ref drow, "いま使っているウィンドウを撮る", keyWindow);
-            AddKeyRow(d, ref drow, "タイマーで撮る", keyTimer);
-            AddKeyRow(d, ref drow, "前回と同じ範囲で撮る", keyLast);
-
-            // コピー後の案内
-            AddSubHead(d, ref drow, "コピーしたあとの案内");
-            var toastLabel = new Label();
-            toastLabel.Text = "表示する時間"; toastLabel.AutoSize = true; toastLabel.Anchor = AnchorStyles.Left;
-            toastLabel.Margin = new Padding(3, Ui.S(6), Ui.S(14), 3); toastLabel.MinimumSize = new Size(LabelWidth, 0);
-            d.Controls.Add(toastLabel, 0, drow);
-            toastBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            AddCheck(save, ref row, autoSave);
+            AddHead(save, ref row, "コピーしたあとの案内");
             toastBox.Items.Add("なし（出さない）");
             for (int s = 1; s <= 10; s++) toastBox.Items.Add(s + "秒");
             toastBox.SelectedIndex = Math.Max(0, Math.Min(10, Settings.ToastSeconds));
-            toastBox.Width = ShortcutPicker.ListWidth;
-            toastBox.Margin = new Padding(3, Ui.S(4), 3, 3);
-            d.Controls.Add(toastBox, 1, drow);
-            d.SetColumnSpan(toastBox, 2);
-            drow++;
-            AddNote(d, ref drow, "「なし」にしても、トレイのメニューの「最後の画像を保存」から\n保存できます。");
+            AddListRow(save, ref row, "表示する時間", toastBox);
+            AddNote(save, ref row, "「なし」でも、トレイのメニューの「最後の画像を保存」から保存できます。");
 
-            // タイマーで撮る
-            AddSubHead(d, ref drow, "タイマーで撮る");
-            var timerLabel = new Label();
-            timerLabel.Text = "待つ時間"; timerLabel.AutoSize = true; timerLabel.Anchor = AnchorStyles.Left;
-            timerLabel.Margin = new Padding(3, Ui.S(6), Ui.S(14), 3); timerLabel.MinimumSize = new Size(LabelWidth, 0);
-            d.Controls.Add(timerLabel, 0, drow);
-            timerBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            foreach (int s in Settings.TimerChoices) timerBox.Items.Add(s + "秒");
-            timerBox.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.TimerChoices, Settings.NearestTimer(Settings.TimerSeconds)));
-            timerBox.Width = ShortcutPicker.ListWidth;
-            timerBox.Margin = new Padding(3, Ui.S(4), 3, 3);
-            d.Controls.Add(timerBox, 1, drow);
-            d.SetColumnSpan(timerBox, 2);
-            drow++;
+            // --- 撮り方：タイマーと、撮り方ごとのショートカット ---
+            var how = NewPage();
+            row = 0;
+            AddHead(how, ref row, "タイマーで撮る");
             timerCursor.Text = "マウスの矢印も写す";
-            timerCursor.AutoSize = true;
             timerCursor.Checked = Settings.TimerCursor;
-            timerCursor.Margin = new Padding(3, Ui.S(6), 3, 3);
-            d.Controls.Add(timerCursor, 0, drow);
-            d.SetColumnSpan(timerCursor, 3);
-            drow++;
-            AddNote(d, ref drow, "クリックすると消えるメニューなどを撮るときに使います。\n" +
-                                 "待っている間に、撮りたいメニューを開いてください。");
+            AddCheck(how, ref row, timerCursor);
+            AddNote(how, ref row, "秒数は、撮るときの「タイマー ▾」で選びます（次回も同じ秒数になります）。");
+            AddHead(how, ref row, "撮り方ごとのショートカット（必要なときだけ）");
+            AddKeyRow(how, ref row, "画面全体を撮る", keyFull);
+            AddKeyRow(how, ref row, "いま使っているウィンドウを撮る", keyWindow);
+            AddKeyRow(how, ref row, "タイマーで撮る", keyTimer);
+            AddKeyRow(how, ref row, "前回と同じ範囲で撮る", keyLast);
 
-            t.Controls.Add(d, 0, row);
-            t.SetColumnSpan(d, 3);
+            // --- このアプリ：バージョンと、使い方などのリンク ---
+            var about = NewPage();
+            row = 0;
+            // アイコンの右に、名前と版・作成者
+            var head = new FlowLayoutPanel();
+            head.AutoSize = true; head.WrapContents = false; head.Margin = new Padding(0, Ui.S(12), 0, 0);
+            var logo = new PictureBox();
+            logo.Size = new Size(Ui.S(64), Ui.S(64)); logo.SizeMode = PictureBoxSizeMode.Zoom; logo.Margin = new Padding(0, 0, Ui.S(14), 0);
+            using (var icon = AppIcon.Load(new Size(256, 256))) appImage = icon.ToBitmap();
+            logo.Image = appImage;
+            var titles = new TableLayoutPanel();
+            titles.AutoSize = true; titles.ColumnCount = 1; titles.Anchor = AnchorStyles.Left; titles.Margin = new Padding(0);
+            var name = new Label(); name.Text = "ShotCopy " + AppIcon.Version; name.AutoSize = true; name.Font = titleFont; name.Margin = new Padding(0);
+            var by = new Label(); by.Text = "作成：" + AppIcon.Author + " ・ MIT ライセンス"; by.AutoSize = true; by.Font = noteFont;
+            by.ForeColor = Color.FromArgb(80, 80, 80); by.Margin = new Padding(1, Ui.S(4), 0, 0);
+            titles.Controls.Add(name, 0, 0); titles.Controls.Add(by, 0, 1);
+            head.Controls.Add(logo); head.Controls.Add(titles);
+            about.Controls.Add(head, 0, row);
+            about.SetColumnSpan(head, 3);
             row++;
-            detToggle.LinkClicked += delegate
-            {
-                d.Visible = !d.Visible;
-                detToggle.Text = (d.Visible ? "▾ " : "▸ ") + "詳しい設定";
-                FitToScreen();
-            };
-
-            // --- 下：バージョンとボタン ---
-            var bottom = new TableLayoutPanel();
-            bottom.AutoSize = true; bottom.ColumnCount = 2; bottom.Dock = DockStyle.Fill;
-            bottom.Margin = new Padding(0, Ui.S(18), 0, 0);
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            // バージョン・作成者・ライセンスと、使い方・GitHub のリンク
-            var ver = new FlowLayoutPanel();
-            ver.AutoSize = true; ver.FlowDirection = FlowDirection.TopDown; ver.WrapContents = false;
-            ver.Anchor = AnchorStyles.Left; ver.Margin = new Padding(0, Ui.S(4), 0, 0);
-            var info = new Label();
-            info.Text = "ShotCopy " + AppIcon.Version + " ・ 作成：" + AppIcon.Author + " ・ MIT ライセンス";
-            info.AutoSize = true; info.Font = noteFont; info.ForeColor = Color.FromArgb(80, 80, 80);
-            info.Margin = new Padding(3, 0, 3, Ui.S(2));
-            ver.Controls.Add(info);
             var links = new FlowLayoutPanel();
-            links.AutoSize = true; links.WrapContents = false; links.Margin = new Padding(0);
+            links.AutoSize = true; links.FlowDirection = FlowDirection.TopDown; links.WrapContents = false;
+            links.Margin = new Padding(0, Ui.S(18), 0, 0);
             links.Controls.Add(MakeLink("使い方", delegate { AppIcon.OpenHelp(); }));
             links.Controls.Add(MakeLink("紹介ページ", delegate { AppIcon.OpenUrl(AppIcon.IntroUrl); }));
             links.Controls.Add(MakeLink("GitHub のページ", delegate { AppIcon.OpenUrl(AppIcon.RepoUrl); }));
             links.Controls.Add(MakeLink("新しい版を見る", delegate { AppIcon.OpenUrl(AppIcon.ReleasesUrl); }));
             if (AppIcon.SponsorUrl.Length > 0) links.Controls.Add(MakeLink("応援する", delegate { AppIcon.OpenUrl(AppIcon.SponsorUrl); }));
-            ver.Controls.Add(links);
+            about.Controls.Add(links, 0, row);
+            about.SetColumnSpan(links, 3);
+
+            pages = new[] { basic, save, how, about };
+            var strip = new FlowLayoutPanel();
+            strip.AutoSize = true; strip.WrapContents = false; strip.Margin = new Padding(0, Ui.S(2), 0, 0);
+            string[] names = { "基本", "コピーと保存", "撮り方", "このアプリ" };
+            tabs = new Button[names.Length];
+            for (int i = 0; i < names.Length; i++) { tabs[i] = MakeTab(names[i], i); strip.Controls.Add(tabs[i]); }
+            var line = new Panel();
+            line.Height = 1; line.BackColor = Color.FromArgb(220, 220, 224); line.Dock = DockStyle.Fill; line.Margin = new Padding(0);
+            var host = new Panel();
+            host.Margin = new Padding(0);
+            foreach (var page in pages) host.Controls.Add(page);
+
+            // --- 下：ボタン ---
             var buttons = new FlowLayoutPanel();
             buttons.AutoSize = true; buttons.WrapContents = false; buttons.Anchor = AnchorStyles.Right;
-            var okBtn = new Button(); okBtn.Text = "保存"; okBtn.AutoSize = true; okBtn.MinimumSize = new Size(Ui.S(84), 0);
-            var cancel = new Button(); cancel.Text = "キャンセル"; cancel.AutoSize = true; cancel.MinimumSize = new Size(Ui.S(84), 0);
+            buttons.Margin = new Padding(0, Ui.S(18), 0, 0);
+            var okBtn = new RoundButton("保存"); okBtn.Primary = true;
+            var cancel = new RoundButton("キャンセル");
             okBtn.Click += delegate { SaveAndClose(); };
             cancel.Click += delegate { Close(); };
             buttons.Controls.Add(okBtn);
             buttons.Controls.Add(cancel);
-            bottom.Controls.Add(ver, 0, 0);
-            bottom.Controls.Add(buttons, 1, 0);
-            t.Controls.Add(bottom, 0, row);
-            t.SetColumnSpan(bottom, 3);
 
+            t.Controls.Add(strip, 0, 0);
+            t.Controls.Add(line, 0, 1);
+            t.Controls.Add(host, 0, 2);
+            t.Controls.Add(buttons, 0, 3);
             Controls.Add(t);
             CancelButton = cancel;
             Shown += delegate { okBtn.Focus(); };
             table = t;
             Load += delegate
             {
-                // 青い案内の枠は、画面の中身の幅いっぱいにして右端をそろえる
-                int w = 0;
-                foreach (int cw in t.GetColumnWidths()) w += cw;
-                foreach (Label tip in tips) { tip.MinimumSize = new Size(w - tip.Margin.Horizontal, 0); tip.MaximumSize = tip.MinimumSize; }
+                // どのタブでも窓の大きさが変わらないように、いちばん大きいタブに合わせる
+                int w = Ui.S(590), h = 0;
+                foreach (var page in pages)
+                {
+                    Size need = page.GetPreferredSize(Size.Empty);
+                    w = Math.Max(w, need.Width); h = Math.Max(h, need.Height);
+                }
+                host.Size = new Size(w, h);
+                folderLabel.Width = w - folderLabel.Margin.Horizontal;   // 保存先の枠は、上の線と右端をそろえる
+                SelectTab(0);
                 FitToScreen();
             };
         }
 
+        TableLayoutPanel[] pages;
+        Button[] tabs;
+        int currentTab;
+
+        static TableLayoutPanel NewPage()
+        {
+            var p = new TableLayoutPanel();
+            p.AutoSize = true; p.AutoSizeMode = AutoSizeMode.GrowAndShrink; p.ColumnCount = 3; p.Margin = new Padding(0);
+            for (int i = 0; i < 3; i++) p.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            return p;
+        }
+
+        // タブのボタン：選んでいるものは青い文字と下線
+        Button MakeTab(string text, int index)
+        {
+            var b = new Button();
+            b.Text = text; b.Font = headFont; b.AutoSize = true;
+            b.MinimumSize = new Size(Ui.S(86), Ui.S(38));
+            b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(240, 240, 243);
+            b.BackColor = Color.White; b.Cursor = Cursors.Hand;
+            b.Margin = new Padding(0, 0, Ui.S(4), 0);
+            b.Click += delegate { SelectTab(index); };
+            b.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (index == currentTab)
+                    using (var br = new SolidBrush(Ui.Accent)) e.Graphics.FillRectangle(br, Ui.S(8), b.Height - Ui.S(3), b.Width - Ui.S(16), Ui.S(3));
+            };
+            return b;
+        }
+
+        void SelectTab(int index)
+        {
+            currentTab = index;
+            for (int i = 0; i < pages.Length; i++)
+            {
+                pages[i].Visible = i == index;
+                tabs[i].ForeColor = i == index ? Ui.Accent : Color.FromArgb(80, 80, 80);
+                tabs[i].Invalidate();
+            }
+        }
+
         TableLayoutPanel table;
 
-        // 画面に収まらないときは、高さを画面に合わせてスクロールできるようにする（詳しい設定を開いたときも）
+        // 画面に収まらないときは、高さを画面に合わせてスクロールできるようにする
         void FitToScreen()
         {
             Rectangle wa = Screen.FromControl(this).WorkingArea;
@@ -431,7 +523,10 @@ namespace ShotCopy
         {
             var l = new LinkLabel();
             l.Text = text; l.AutoSize = true; l.Font = noteFont;
-            l.Margin = new Padding(3, 0, Ui.S(10), 0);
+            // タブの青とそろえ、下線はマウスを乗せたときだけ
+            l.LinkColor = Ui.Accent; l.VisitedLinkColor = Ui.Accent; l.ActiveLinkColor = Color.FromArgb(18, 78, 140);
+            l.LinkBehavior = LinkBehavior.HoverUnderline;
+            l.Margin = new Padding(3, 0, Ui.S(10), Ui.S(6));
             l.LinkClicked += delegate { click(); };
             return l;
         }
@@ -446,33 +541,26 @@ namespace ShotCopy
             row++;
         }
 
-        // 目立たせたい案内（薄い青の枠）
-        readonly List<Label> tips = new List<Label>();
-
-        void AddTip(TableLayoutPanel t, ref int row, string text)
+        void AddCheck(TableLayoutPanel t, ref int row, CheckBox box)
         {
-            var l = new Label();
-            l.Text = text; l.AutoSize = true; l.Font = noteFont;
-            l.MaximumSize = new Size(Ui.S(470), 0);
-            l.BackColor = Color.FromArgb(232, 240, 253);
-            l.ForeColor = Color.FromArgb(24, 64, 140);
-            l.Padding = new Padding(Ui.S(8), Ui.S(6), Ui.S(8), Ui.S(6));
-            l.Margin = new Padding(3, Ui.S(10), 3, 0);
-            t.Controls.Add(l, 0, row);
-            t.SetColumnSpan(l, 3);
-            tips.Add(l);
+            box.AutoSize = true;
+            box.Margin = new Padding(3, Ui.S(6), 3, 0);
+            t.Controls.Add(box, 0, row);
+            t.SetColumnSpan(box, 3);
             row++;
         }
 
-        // 見出しの中の小さな見出し（同じまとまりの続き）
-        void AddSubHead(TableLayoutPanel t, ref int row, string text)
+        void AddListRow(TableLayoutPanel t, ref int row, string label, ComboBox list)
         {
             var l = new Label();
-            l.Text = text; l.AutoSize = true; l.Font = subFont;
-            l.ForeColor = Color.FromArgb(55, 55, 55);
-            l.Margin = new Padding(3, Ui.S(row == 0 ? 8 : 16), 0, Ui.S(2));
+            l.Text = label; l.AutoSize = true; l.Anchor = AnchorStyles.Left;
+            l.Margin = new Padding(3, Ui.S(6), Ui.S(14), 3); l.MinimumSize = new Size(LabelWidth, 0);
             t.Controls.Add(l, 0, row);
-            t.SetColumnSpan(l, 3);
+            list.DropDownStyle = ComboBoxStyle.DropDownList;
+            list.Width = ShortcutPicker.ListWidth;
+            list.Margin = new Padding(3, Ui.S(4), 3, 3);
+            t.Controls.Add(list, 1, row);
+            t.SetColumnSpan(list, 2);
             row++;
         }
 
@@ -503,14 +591,30 @@ namespace ShotCopy
             row++;
         }
 
+        // 保存先は全部の場所を見せる（どこに保存されるかを確かめられるように）。入りきらないときのためにマウスを乗せても出る
+        void ShowFolder()
+        {
+            folderLabel.Text = folder;
+            folderTip.SetToolTip(folderLabel, folder);
+        }
+
         void PickFolder()
         {
+            const string title = "画像の保存先を選んでください";
+            try
+            {
+                // エクスプローラーと同じ形の画面で選ぶ（左の一覧が使え、上の欄に場所を貼り付けることもできる）
+                string picked = FolderPicker.Pick(Handle, title, folder);
+                if (picked != null) { folder = picked; ShowFolder(); }
+                return;
+            }
+            catch { }   // 使えないときは、下の簡単な画面で選ぶ
             using (var dlg = new FolderBrowserDialog())
             {
-                dlg.Description = "画像の保存先を選んでください";
+                dlg.Description = title;
                 dlg.ShowNewFolderButton = true;
                 if (Directory.Exists(folder)) dlg.SelectedPath = folder;
-                if (dlg.ShowDialog(this) == DialogResult.OK) { folder = dlg.SelectedPath; folderLabel.Text = folder; }
+                if (dlg.ShowDialog(this) == DialogResult.OK) { folder = dlg.SelectedPath; ShowFolder(); }
             }
         }
 
@@ -521,12 +625,13 @@ namespace ShotCopy
             foreach (var s in specs)
             {
                 string err = HotkeyBox.Check(s);
-                if (err != null) { MessageBox.Show(this, err, "ShotCopy", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (err != null) { SelectTab(s.SameAs(keySelect.Value) ? 0 : 2); MessageBox.Show(this, err, "ShotCopy", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             }
             for (int i = 0; i < specs.Length; i++)
                 for (int j = i + 1; j < specs.Length; j++)
                     if (!specs[i].IsNone && specs[i].SameAs(specs[j]))
                     {
+                        SelectTab(i == 0 ? 0 : 2);
                         MessageBox.Show(this, specs[i] + " が2か所で使われています。別の組み合わせにしてください。", "ShotCopy",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
@@ -556,7 +661,6 @@ namespace ShotCopy
             Settings.SaveFolder = folder;
             Settings.AutoSave = autoSave.Checked;
             Settings.ToastSeconds = Math.Max(0, toastBox.SelectedIndex);
-            Settings.TimerSeconds = Settings.TimerChoices[Math.Max(0, timerBox.SelectedIndex)];
             Settings.TimerCursor = timerCursor.Checked;
             if (!Settings.Save())
                 MessageBox.Show(this, "設定をファイルに保存できませんでした。\n" +
@@ -574,7 +678,7 @@ namespace ShotCopy
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { headFont.Dispose(); noteFont.Dispose(); subFont.Dispose(); }
+            if (disposing) { headFont.Dispose(); noteFont.Dispose(); titleFont.Dispose(); folderTip.Dispose(); if (appImage != null) appImage.Dispose(); }
             base.Dispose(disposing);
         }
     }
