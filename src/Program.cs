@@ -14,6 +14,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -118,10 +119,20 @@ namespace ShotCopy
                 // 大きくなりすぎたら作り直す
                 if (File.Exists(path) && new FileInfo(path).Length > 512 * 1024) File.Delete(path);
                 File.AppendAllText(path, "==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  ShotCopy " + AppIcon.Version +
-                    "  " + Environment.OSVersion + "\r\n" + (ex != null ? ex.ToString() : "(詳細なし)") + "\r\n\r\n");
+                    "  " + Environment.OSVersion + "\r\n" + (ex != null ? HideUserName(ex.ToString()) : "(詳細なし)") + "\r\n\r\n");
                 return path;
             }
             catch { return null; }
+        }
+
+        // ファイルの場所に入っているユーザー名を伏せる（記録を人に見せても名前が出ないように）
+        static string HideUserName(string text)
+        {
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\');
+            if (profile.Length > 3)
+                text = Regex.Replace(text, Regex.Escape(profile), "%USERPROFILE%", RegexOptions.IgnoreCase);
+            // 短い形（C:\Users\ABCDEF~1）や、ほかの書き方の場所もまとめて伏せる
+            return Regex.Replace(text, @"[A-Za-z]:[\\/]+Users[\\/]+[^\\/:*?""<>|\r\n]+", "%USERPROFILE%", RegexOptions.IgnoreCase);
         }
     }
 }
