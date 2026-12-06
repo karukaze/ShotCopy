@@ -699,7 +699,7 @@ namespace ShotCopy
                 tray.SuspendHotkeys();   // 画面を閉じるまでは止めておく（閉じたら改めて登録）
                 if (failed.Length > 0)
                 {
-                    string text = failed + " は他のアプリが使用中のため設定できませんでした。別の組み合わせにしてください。";
+                    string text = failed + " はほかのアプリが使用中のため設定できませんでした。別の組み合わせにしてください。";
                     if (failed.Contains("PrintScreen"))
                     {
                         string[] apps = PrintScreenKey.RunningCandidates();

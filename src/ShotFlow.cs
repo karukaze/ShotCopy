@@ -177,7 +177,7 @@ namespace ShotCopy
             }
             catch (Exception ex)
             {
-                MessageBox.Show("画面を取得できませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("画面を撮れませんでした。\n\n理由：" + ex.Message, "ShotCopy");
                 if (captureDone != null) captureDone();
                 if (allDone != null) allDone();
                 return;
@@ -226,7 +226,7 @@ namespace ShotCopy
                 if (saveNow || saveAs != null)
                 {
                     try { if (saveAs != null) ImageSaver.SaveTo(result, saveAs); else ImageSaver.Save(result); }
-                    catch (Exception ex) { MessageBox.Show("画像を保存できませんでした。\n" + ex.Message, "ShotCopy"); }
+                    catch (Exception ex) { MessageBox.Show("画像を保存できませんでした。\n\n理由：" + ex.Message, "ShotCopy"); }
                 }
                 result.Dispose();
                 if (allDone != null) allDone();
@@ -257,7 +257,7 @@ namespace ShotCopy
             try { ov = CaptureOverlay.ForPick(); }
             catch (Exception ex)
             {
-                MessageBox.Show("画面を取得できませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("画面を撮れませんでした。\n\n理由：" + ex.Message, "ShotCopy");
                 if (captureDone != null) captureDone();
                 if (allDone != null) allDone();
                 return;
@@ -282,7 +282,7 @@ namespace ShotCopy
             try { sc = new ScrollCapture(area); }
             catch (Exception ex)
             {
-                MessageBox.Show("つなげて撮ることができませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("つなげて撮ることができませんでした。\n\n理由：" + ex.Message, "ShotCopy");
                 if (captureDone != null) captureDone();
                 if (allDone != null) allDone();
                 return;
@@ -323,7 +323,7 @@ namespace ShotCopy
             try { ov = new CaptureOverlay(result, Screen.FromRectangle(area).Bounds); }
             catch (Exception ex)
             {
-                MessageBox.Show("書き込みの画面を開けませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("書き込みの画面を開けませんでした。\n\n理由：" + ex.Message, "ShotCopy");
                 ShowScrollPreview(result, area, where, back, captureDone, allDone, onResult);
                 return;
             }
@@ -402,7 +402,7 @@ namespace ShotCopy
         public const string IntroUrl = "https://karukaze.github.io/ShotCopy/";   // 紹介ページ
         public const string SponsorUrl = "";   // GitHub Sponsors を始めたら URL を入れる（空なら表示しない）
 
-        // 使い方のページ（exe に入っている）を設定フォルダに書き出して開く。ネットにつながっていなくても見られる
+        // 使い方のページ（exe に入っている）を設定フォルダーに書き出して開く。ネットにつながっていなくても見られる
         public static void OpenHelp()
         {
             try
@@ -417,13 +417,13 @@ namespace ShotCopy
                 }
                 Process.Start(path);
             }
-            catch (Exception ex) { MessageBox.Show("使い方のページを開けませんでした。\n" + ex.Message, "ShotCopy"); }
+            catch (Exception ex) { MessageBox.Show("使い方のページを開けませんでした。\n\n理由：" + ex.Message, "ShotCopy"); }
         }
 
         public static void OpenUrl(string url)
         {
             try { Process.Start(url); }
-            catch (Exception ex) { MessageBox.Show("ページを開けませんでした。\n" + ex.Message, "ShotCopy"); }
+            catch (Exception ex) { MessageBox.Show("ページを開けませんでした。\n\n理由：" + ex.Message, "ShotCopy"); }
         }
 
         // 埋め込んだ ShotCopy.ico から、指定サイズのアイコンを取り出す（なければ描画版）

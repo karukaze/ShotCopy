@@ -311,9 +311,9 @@ namespace ShotCopy
                 TextRenderer.DrawText(g, quick ? "書き込む" : "書き直す", btnFont, new Rectangle(rir.Right + Ui.S(4), reRect.Top, reRect.Right - rir.Right - Ui.S(8), reRect.Height),
                     Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             }
-            // 右側のボタン：保存 → 保存後は「フォルダを開く」
+            // 右側のボタン：保存 → 保存後は「フォルダーを開く」
             bool saved = SavedPath != null;
-            string label = saved ? "フォルダを開く" : "保存";
+            string label = saved ? "フォルダーを開く" : "保存";
             if (saved)
             {
                 if (hoverBtn) using (var b = new SolidBrush(dark ? Color.FromArgb(30, 50, 80) : Ui.AccentLight)) Ui.FillRound(g, b, btnRect, Ui.S(6));

@@ -3461,7 +3461,7 @@ namespace ShotCopy
             var flags = TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
             TextRenderer.DrawText(g, "つないだ画像に書き込む", uiBold, new Rectangle(tx, Ui.S(6), tw, Ui.S(24)), Color.FromArgb(25, 25, 25), flags);
             bool canV = ScrollTop - MinOffY > 0, canH = ScrollLeft - MinOffX > 0;
-            string sub = (canV ? "ホイールで上下に動かせます" + (canH ? "（Shift＋ホイールで左右）" : "") + "。"
+            string sub = (canV ? "ホイールで上下に動かせます" + (canH ? "（Shift+ホイールで左右）" : "") + "。"
                         : canH ? "ホイールで左右に動かせます。" : "")
                        + "書き終わったら、下の「コピーして閉じる」";
             TextRenderer.DrawText(g, sub, uiFont, new Rectangle(tx, Ui.S(28), tw, Ui.S(22)), Color.FromArgb(80, 80, 80), flags);
@@ -3531,7 +3531,7 @@ namespace ShotCopy
             base.OnMouseWheel(e);
             if (!imageMode) return;
             int amount = -e.Delta * Ui.S(120) / 120;
-            // Shift＋ホイール（または縦に動かす余地がないとき）は横に動かす
+            // Shift+ホイール（または縦に動かす余地がないとき）は横に動かす
             bool sideways = (Control.ModifierKeys & Keys.Shift) != 0 || (ScrollTop - MinOffY <= 0 && ScrollLeft - MinOffX > 0);
             if (sideways) ScrollImage(amount, 0); else ScrollImage(0, amount);
         }

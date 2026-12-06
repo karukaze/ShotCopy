@@ -157,7 +157,7 @@ namespace ShotCopy
             if (failed.Length > 0)
             {
                 string apps = failed.Contains("PrintScreen") ? string.Join("・", PrintScreenKey.RunningCandidates()) : "";
-                Balloon(failed + " は他のアプリが使用中です" + (apps.Length > 0 ? "（" + apps + " の可能性）" : "") +
+                Balloon(failed + " はほかのアプリが使用中です" + (apps.Length > 0 ? "（" + apps + " の可能性）" : "") +
                     "。トレイのアイコンをクリックすればスクリーンショットを撮れます。右クリック →「設定...」でキーを変えられます。", ToolTipIcon.Warning, null);
             }
             else if (!startup && !Settings.WelcomeShown)
@@ -300,9 +300,9 @@ namespace ShotCopy
             try
             {
                 string path = ImageSaver.Save(lastImage);
-                Balloon("保存しました（クリックでフォルダを開く）\n" + path, ToolTipIcon.Info, path);
+                Balloon("保存しました（クリックでフォルダーを開く）\n" + path, ToolTipIcon.Info, path);
             }
-            catch (Exception ex) { Balloon("保存できませんでした。\n" + ex.Message, ToolTipIcon.Warning, null); }
+            catch (Exception ex) { Balloon("保存できませんでした。\n理由：" + ex.Message, ToolTipIcon.Warning, null); }
         }
 
         protected override void ExitThreadCore()

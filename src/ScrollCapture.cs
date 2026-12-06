@@ -97,7 +97,7 @@ namespace ShotCopy
             catch (Exception ex)
             {
                 End(null);
-                MessageBox.Show("つなげて撮ることができませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("つなげて撮ることができませんでした。\n\n理由：" + ex.Message, "ShotCopy");
             }
         }
 
@@ -380,7 +380,7 @@ namespace ShotCopy
             catch (Exception ex)
             {
                 End(null);
-                MessageBox.Show("つなげた画像を作れませんでした。\n" + ex.Message, "ShotCopy");
+                MessageBox.Show("つないだ画像を作れませんでした。\n\n理由：" + ex.Message, "ShotCopy");
             }
         }
 
@@ -723,7 +723,7 @@ namespace ShotCopy
             // 1回目の Esc：「やめる」ボタンの上に知らせを出す
             if (escGuard.Armed)
             {
-                const string ask = "もう一度 Esc で破棄します";
+                const string ask = "もう一度 Esc でやめます。つないだ画像は消えます";
                 int w = TextRenderer.MeasureText(ask, btnFont).Width + Ui.S(24), h = Ui.S(36);
                 Rectangle c = btnRects[BtnCount - 1];
                 var r = new Rectangle(c.Right - w, c.Top - h - Ui.S(8), w, h);
