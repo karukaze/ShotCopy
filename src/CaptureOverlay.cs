@@ -554,6 +554,7 @@ namespace ShotCopy
         {
             base.OnKeyUp(e);
             if (e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) { ShiftChanged(); e.Handled = true; }
+            if (e.KeyCode == Keys.ControlKey) UpdateCtrlHint();
         }
 
         static Rectangle SquareFrom(Point a, Point b)
@@ -776,8 +777,21 @@ namespace ShotCopy
         Rectangle startMon, hintRect, fullBtnRect;
         const string HintText = "ドラッグで範囲 ／ クリックでウィンドウ";
         const string PickHintText = "つなげて撮る：スクロールする部分をドラッグで選ぶ";
-        const string CloseText = "やめる", FullText = "画面全体";
+        const string CloseText = "Esc", FullText = "画面全体";   // やめるは「× Esc」だけ（「やめる」はマウスを乗せたときの説明に出す）
         string CurHintText { get { return PickOnly ? PickHintText : HintText; } }
+        // 帯には押せるものだけを並べ、説明（ドラッグで範囲…）は帯のすぐ下に小さく出す。つなげて撮るときは今までどおり帯の中
+        Rectangle GuideRect
+        {
+            get
+            {
+                if (PickOnly || hintRect.IsEmpty) return Rectangle.Empty;
+                Size s = TextRenderer.MeasureText(HintText, uiFont);
+                int w = s.Width + Ui.S(24), h = s.Height + Ui.S(8);
+                return new Rectangle(hintRect.Left + (hintRect.Width - w) / 2, hintRect.Bottom + Ui.S(6), w, h);
+            }
+        }
+        // 帯の下の案内（説明・タイマーの札・ボタンの説明）を置き始める高さ
+        int BelowBand { get { Rectangle gr = GuideRect; return gr.IsEmpty ? hintRect.Bottom : gr.Bottom; } }
         // タイマーで撮ったときは、帯は短いまま、その下に別の小さな案内を出す
         const string TimerNoticeText = "タイマーで撮りました。範囲を選んでください";
         Rectangle TimerNoticeRect
@@ -787,7 +801,7 @@ namespace ShotCopy
                 if (!fromTimer || PickOnly) return Rectangle.Empty;
                 Size s = TextRenderer.MeasureText(TimerNoticeText, hintFont);
                 int w = s.Width + Ui.S(32), h = s.Height + Ui.S(14);
-                return new Rectangle(hintRect.Left + (hintRect.Width - w) / 2, hintRect.Bottom + Ui.S(10), w, h);
+                return new Rectangle(hintRect.Left + (hintRect.Width - w) / 2, BelowBand + Ui.S(8), w, h);
             }
         }
 
@@ -822,7 +836,7 @@ namespace ShotCopy
         const string ScrollBtnText = "つなげて撮る";
         Rectangle[] timerListRects = new Rectangle[0];
         bool timerListOpen;
-        int hoverHint = -1;            // 0=画面全体 1=タイマー 2=▾ 3=やめる 4=つなげて撮る 10+i=一覧の項目
+        int hoverHint = -1;            // 0=画面全体 1=タイマー 2=▾ 3=やめる 4=つなげて撮る 5=前回の範囲 6=すぐコピー 10+i=一覧の項目
 
         // 帯の「つなげて撮る」：書き込みには進まず、選んだ部分をつなげて撮る（閉じたあと ShotFlow が続ける）
         bool pickFromBar;   // 帯のボタンから「つなげて撮る」にした（Esc でふつうの範囲選びに戻れる）
@@ -846,22 +860,101 @@ namespace ShotCopy
             Invalidate();
         }
         public int TimerRequest;       // 0 より大きければ、閉じたあとにその秒数でタイマー撮影
-        static string TimerLabel(int s) { return "タイマー " + s + "秒"; }
+        static string TimerLabel(int s) { return s + "秒"; }   // 帯では時計の絵と秒数だけ（「タイマー」はマウスを乗せたときの説明に出す）
+
+        // 帯の左端の「☐ すぐコピー」：その場でオン／オフできる（設定画面のチェックと同じもの。次の撮影でもそのまま）
+        const string QuickChkText = "すぐコピー";
+        Rectangle quickChkRect;
+        bool QuickChkShown { get { return quickAllowed && !PickOnly; } }
+        int QuickChkWidth { get { return QuickChkShown ? Ui.S(16) + Ui.S(6) + TextRenderer.MeasureText(QuickChkText, hintFont).Width + Ui.S(16) : 0; } }
+
+        // 帯を動かす：左端の点々（書き込みの画面の道具の並びと同じ）か、ボタンのない所をつかむ。動かした場所は次の撮影でも覚える
+        static int BandGripW { get { return Ui.S(18); } }
+        Rectangle bandGripRect;
+        bool bandDrag;
+        Point bandGrab;   // つかんだ所の、帯の左上からのずれ
+
+        void MoveBand(Point p)
+        {
+            Rectangle oldArea = HintArea;
+            int w = hintRect.Width;
+            int x = Math.Max(startMon.Left, Math.Min(p.X - bandGrab.X, startMon.Right - w));
+            int y = Math.Max(startMon.Top, Math.Min(p.Y - bandGrab.Y, startMon.Bottom - hintRect.Height - Ui.S(40)));
+            Settings.HintOffset = new Point(x + w / 2 - (startMon.Left + startMon.Width / 2), y - startMon.Top);
+            Settings.HintMoved = true;
+            LayoutHint();
+            Invalidate(oldArea);
+            Invalidate(HintArea);
+            Update();
+        }
+
+        void DrawBandGrip(Graphics g)
+        {
+            // 縦に並んだ 2×3 の点：つかんで動かせる印（マウスを乗せたとき・動かしている間は青）
+            Color gc = (hoverHint == 7 || bandDrag) ? Ui.Accent : Color.FromArgb(150, 150, 156);
+            Rectangle r = bandGripRect;
+            float d = Ui.S(3), gx = r.Left + (r.Width - d * 3) / 2f, gy = r.Top + (r.Height - d * 5) / 2f;
+            using (var b = new SolidBrush(gc))
+                for (int i = 0; i < 2; i++)
+                    for (int j = 0; j < 3; j++)
+                        g.FillEllipse(b, gx + i * d * 2, gy + j * d * 2, d, d);
+        }
+
+        void ToggleQuickCopy()
+        {
+            Settings.QuickCopy = !Settings.QuickCopy;
+            Settings.SaveIfLoaded();
+            Invalidate(HintArea);
+        }
+
+        void DrawQuickCheck(Graphics g)
+        {
+            if (quickChkRect.IsEmpty) return;
+            bool on = Settings.QuickCopy;
+            if (hoverHint == 6) using (var b = new SolidBrush(Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, quickChkRect, Ui.S(8));
+            int bs = Ui.S(16);
+            var box = new Rectangle(quickChkRect.Left + Ui.S(8), quickChkRect.Top + (quickChkRect.Height - bs) / 2, bs, bs);
+            if (on)
+            {
+                using (var b = new SolidBrush(Ui.Accent)) Ui.FillRound(g, b, box, Ui.S(4));
+                using (var p = new Pen(Color.White, Ui.S(2f)))
+                {
+                    p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                    g.DrawLines(p, new[] { new PointF(box.X + bs * 0.24f, box.Y + bs * 0.52f), new PointF(box.X + bs * 0.43f, box.Y + bs * 0.70f), new PointF(box.X + bs * 0.77f, box.Y + bs * 0.32f) });
+                }
+            }
+            else using (var p = new Pen(Color.FromArgb(190, 190, 196), Ui.S(1.5f))) Ui.DrawRound(g, p, box, Ui.S(4));
+            var tr = new Rectangle(box.Right + Ui.S(6), quickChkRect.Top, quickChkRect.Right - box.Right - Ui.S(6), quickChkRect.Height);
+            TextRenderer.DrawText(g, QuickChkText, hintFont, tr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        }
 
         void LayoutHint()
         {
             Size ts = TextRenderer.MeasureText(CurHintText, hintFont);
+            int chkW = QuickChkWidth;
             int pad = Ui.S(16), btnW = BarButtonWidth(BarIcon, FullText, "Enter"), btnH = ts.Height + Ui.S(12);
             int timerW = BarButtonWidth(BarIcon, TimerLabel(10), "T"), dropW = Ui.S(28);
-            int closeW = BarButtonWidth(CloseIcon, CloseText, "Esc");
+            int closeW = BarButtonWidth(CloseIcon, CloseText, "");
             int scrollW = BarButtonWidth(BarIcon, ScrollBtnText, "S");
             // 「前回の範囲」は、前に撮った範囲があるときだけ出す
             bool hasLast = !LastArea.IsEmpty && !imageMode;
             int sameW = hasLast ? BarButtonWidth(BarIcon, SameBtnText, "L") : 0;
-            int w = pad + ts.Width + Ui.S(14) + btnW + Ui.S(8) + (hasLast ? sameW + Ui.S(8) : 0) + timerW + dropW + Ui.S(8) + scrollW + Ui.S(8) + closeW + Ui.S(8), h = btnH + Ui.S(16);
+            // 帯には押せるものだけ：左端の「すぐコピー」のチェックと、ボタン（説明の文字は帯の下に出す）
+            int w = Ui.S(8) + (chkW > 0 ? chkW + Ui.S(8) : 0) + btnW + Ui.S(8) + (hasLast ? sameW + Ui.S(8) : 0) + timerW + dropW + Ui.S(8) + scrollW + Ui.S(8) + closeW + Ui.S(8), h = btnH + Ui.S(16);
             if (PickOnly) w = pad + ts.Width + Ui.S(14) + closeW + Ui.S(8);   // つなげて撮る：案内と「やめる」だけ
+            w += BandGripW;   // 左端のつかむ所（書き込みの画面の道具の並びと同じ点々）
             hintRect = new Rectangle(startMon.Left + (startMon.Width - w) / 2, startMon.Top + Ui.S(28), w, h);
+            // 帯を動かしたことがあれば、その場所に出す（画面からはみ出すなら、はみ出さない所まで寄せる）
+            if (Settings.HintMoved)
+            {
+                int hx = startMon.Left + startMon.Width / 2 + Settings.HintOffset.X - w / 2;
+                int hy = startMon.Top + Settings.HintOffset.Y;
+                hintRect.X = Math.Max(startMon.Left, Math.Min(hx, startMon.Right - w));
+                hintRect.Y = Math.Max(startMon.Top, Math.Min(hy, startMon.Bottom - h - Ui.S(40)));
+            }
+            bandGripRect = new Rectangle(hintRect.Left + Ui.S(6), hintRect.Top + Ui.S(6), Ui.S(16), h - Ui.S(12));
             int by = hintRect.Top + (h - btnH) / 2;
+            quickChkRect = chkW > 0 ? new Rectangle(hintRect.Left + BandGripW + Ui.S(8), by, chkW, btnH) : Rectangle.Empty;
             closeBtnRect = new Rectangle(hintRect.Right - Ui.S(8) - closeW, by, closeW, btnH);
             if (PickOnly)
             {
@@ -888,6 +981,8 @@ namespace ShotCopy
                 Rectangle a = PickOnly ? hintRect : Rectangle.Union(hintRect, timerListRect);
                 Rectangle n = TimerNoticeRect;
                 if (!n.IsEmpty) a = Rectangle.Union(a, n);
+                Rectangle gd = GuideRect;
+                if (!gd.IsEmpty) a = Rectangle.Union(a, gd);
                 // ボタンの名前の吹き出しが出る所（どのボタンでも入るよう、帯の下を広めに）
                 a = Rectangle.Union(a, new Rectangle(hintRect.Left - Ui.S(120), hintRect.Bottom, hintRect.Width + Ui.S(240), Ui.S(48)));
                 return Rectangle.Inflate(a, Ui.S(4), Ui.S(4));
@@ -905,6 +1000,8 @@ namespace ShotCopy
                 case 3: return "やめる（Esc）";
                 case 4: return "つなげて撮る：長いページを 1 枚に（S）";
                 case 5: return "前回と同じ範囲で撮る（L）";
+                case 6: return "選んだらすぐコピーして閉じる（書き込みの画面を出さない）";
+                case 7: return "ドラッグで帯を移動";
             }
             return null;
         }
@@ -913,10 +1010,11 @@ namespace ShotCopy
         {
             get
             {
-                if (editing || timerListOpen || hoverHint < 0 || hoverHint > 5) return Rectangle.Empty;
+                if (editing || timerListOpen || bandDrag || hoverHint < 0 || hoverHint > 7) return Rectangle.Empty;
                 string s = HintTipText(hoverHint);
                 Rectangle btn = hoverHint == 0 ? fullBtnRect : hoverHint == 1 ? timerBtnRect : hoverHint == 2 ? timerDropRect
-                              : hoverHint == 3 ? closeBtnRect : hoverHint == 4 ? scrollBtnRect : sameBtnRect;
+                              : hoverHint == 3 ? closeBtnRect : hoverHint == 4 ? scrollBtnRect : hoverHint == 6 ? quickChkRect
+                              : hoverHint == 7 ? bandGripRect : sameBtnRect;
                 if (s == null || btn.IsEmpty) return Rectangle.Empty;
                 string key, name = Ui.SplitKey(s, out key);
                 int w = Ui.NameKeyWidth(name, uiFont, key) + Ui.S(20), h = TextRenderer.MeasureText(s, uiFont).Height + Ui.S(10);
@@ -928,6 +1026,8 @@ namespace ShotCopy
         int HintHit(Point p)
         {
             if (timerListOpen) for (int i = 0; i < timerListRects.Length; i++) if (timerListRects[i].Contains(p)) return 10 + i;
+            if (bandGripRect.Contains(p)) return 7;
+            if (quickChkRect.Contains(p)) return 6;
             if (fullBtnRect.Contains(p)) return 0;
             if (timerBtnRect.Contains(p)) return 1;
             if (timerDropRect.Contains(p)) return 2;
@@ -1065,6 +1165,7 @@ namespace ShotCopy
             windows = new List<Rectangle>();
             screen = s.Screen;
             keepScreen = true;
+            quickAllowed = false;
             dimmed = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(dimmed))
             {
@@ -1094,6 +1195,7 @@ namespace ShotCopy
         public CaptureOverlay(Bitmap longImage, Rectangle monitor)
         {
             imageMode = true;
+            quickAllowed = false;
             image = longImage;
             // 画面いっぱいにはせず、画面のまん中の窓にする（全画面だと不安に感じるため）
             Rectangle wa = Screen.FromRectangle(monitor).WorkingArea;
@@ -1202,7 +1304,8 @@ namespace ShotCopy
             toolbar.Add(new UiItem(ItemKind.CopyMenu, Tool.Pen, "保存のしかたを選ぶ"));
 
             int b = Ui.S(36), pad = Ui.S(6), sep = Ui.S(13), h = b + pad * 2;
-            int copyW = TextRenderer.MeasureText("コピーして閉じる", uiBold).Width + Ui.S(44);
+            // 「コピーして閉じる」は、帯のボタンと同じく小さなキーの名前（Enter）も見せる
+            int copyW = Ui.IconNameKeyWidth(18, 4, "コピーして閉じる", uiBold, "Enter") + Ui.S(24);
             int x = pad;
             foreach (var it in toolbar)
             {
@@ -1594,6 +1697,7 @@ namespace ShotCopy
                 DrawTextFrameHint(g);
                 if (enterGuardHint) DrawEnterHint(g);
             }
+            DrawCtrlHint(g);
             if (imageMode) DrawImageHeader(g);   // 見出しは一番上に（書き込みがはみ出しても隠れる）
         }
 
@@ -1630,16 +1734,31 @@ namespace ShotCopy
         void DrawCloseButton(Graphics g)
         {
             using (var b = new SolidBrush(hoverHint == 3 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, closeBtnRect, Ui.S(8));
-            DrawBarContent(g, closeBtnRect, CloseIcon, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); }, CloseText, "Esc", Ui.KeyOnDark);
+            DrawBarContent(g, closeBtnRect, CloseIcon, delegate(Rectangle ir) { Icons.Close(g, ir, Color.White); }, CloseText, "", Ui.KeyOnDark);
         }
 
         void DrawHint(Graphics g)
         {
             Ui.Setup(g);
             using (var b = new SolidBrush(Color.FromArgb(225, 30, 30, 30))) Ui.FillRound(g, b, hintRect, Ui.S(12));
-            var tr = new Rectangle(hintRect.Left + Ui.S(16), hintRect.Top, fullBtnRect.Left - hintRect.Left - Ui.S(16), hintRect.Height);
-            TextRenderer.DrawText(g, CurHintText, hintFont, tr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-            if (PickOnly) { DrawCloseButton(g); return; }
+            DrawBandGrip(g);
+            if (PickOnly)
+            {
+                // つなげて撮る：今までどおり、帯の中に説明と「× Esc」
+                int tl = hintRect.Left + BandGripW + Ui.S(10);
+                var tr = new Rectangle(tl, hintRect.Top, fullBtnRect.Left - tl, hintRect.Height);
+                TextRenderer.DrawText(g, CurHintText, hintFont, tr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+                DrawCloseButton(g);
+                return;
+            }
+            DrawQuickCheck(g);
+            // 帯の下の説明（ボタンの説明や秒数の一覧を出している間は、重ならないように隠す）
+            Rectangle gd = GuideRect;
+            if (!gd.IsEmpty && !timerListOpen && HintTipRect.IsEmpty)
+            {
+                using (var b = new SolidBrush(Color.FromArgb(215, 30, 30, 30))) Ui.FillRound(g, b, gd, gd.Height / 2f);
+                TextRenderer.DrawText(g, HintText, uiFont, gd, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            }
 
             using (var b = new SolidBrush(hoverHint == 0 ? Color.FromArgb(18, 78, 140) : Ui.Accent)) Ui.FillRound(g, b, fullBtnRect, Ui.S(8));
             DrawBarContent(g, fullBtnRect, BarIcon, delegate(Rectangle ir) { Icons.Monitor(g, ir, Color.White); }, FullText, "Enter", Ui.KeyOnBlue);
@@ -1755,10 +1874,8 @@ namespace ShotCopy
                     Rectangle whole = menuItem != null ? Rectangle.Union(it.R, menuItem.R) : it.R;
                     using (var b = new SolidBrush(Ui.Accent)) Ui.FillRound(g, b, whole, Ui.S(8));
                     if (it == hover) using (var b = new SolidBrush(Color.FromArgb(18, 78, 140))) Ui.FillRound(g, b, it.R, Ui.S(8));
-                    var ir = new Rectangle(it.R.Left + Ui.S(10), it.R.Top + (it.R.Height - Ui.S(18)) / 2, Ui.S(18), Ui.S(18));
-                    Icons.Copy(g, ir, Color.White);
-                    var tr = new Rectangle(ir.Right + Ui.S(4), it.R.Top, it.R.Right - ir.Right - Ui.S(8), it.R.Height);
-                    TextRenderer.DrawText(g, "コピーして閉じる", uiBold, tr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                    Ui.DrawIconNameKey(g, it.R, 18, 4, r => Icons.Copy(g, r, Color.White), "コピーして閉じる", uiBold, "Enter",
+                        Color.White, Color.FromArgb(205, 225, 245));
                     continue;
                 }
 
@@ -2107,12 +2224,23 @@ namespace ShotCopy
                     Invalidate(HintArea);
                     return;
                 }
+                if (hh == 6) { ToggleQuickCopy(); return; }
+                // 帯の点々か、ボタンのない所：帯をつかんで動かす
+                if (hh == 7 || (hh < 0 && hintRect.Contains(p)))
+                {
+                    bandDrag = true;
+                    bandGrab = new Point(p.X - hintRect.X, p.Y - hintRect.Y);
+                    Capture = true;
+                    Cursor = Cursors.SizeAll;
+                    Invalidate(HintArea);
+                    return;
+                }
                 if (hh == 3) { Cancel(); return; }
                 if (hh == 4) { EnterPick(); return; }
                 if (hh == 5) { SelectLastArea(); return; }
                 if (hh == 1) { RequestTimer(Settings.TimerSeconds, false); return; }
                 if (hh == 2) { timerListOpen = true; Invalidate(HintArea); return; }
-                if (hh == 0) { SelectFullScreen(startMon); return; }
+                if (hh == 0) { SelectFullScreen(startMon); TryQuickCopy(); return; }
                 drag = DragMode.Select;
                 downPt = p;
                 sel = Rectangle.Empty;
@@ -2232,6 +2360,7 @@ namespace ShotCopy
         {
             base.OnMouseMove(e);
             Point p = e.Location;
+            if (bandDrag) { MoveBand(p); return; }
             if (imageMode)
             {
                 if (headerDrag) { Location = new Point(Cursor.Position.X - headerDragOffset.X, Cursor.Position.Y - headerDragOffset.Y); return; }
@@ -2245,6 +2374,7 @@ namespace ShotCopy
                 if (hoverBack) { hoverBack = false; Invalidate(new Rectangle(0, 0, vs.Width, HeaderH)); }
             }
             curPt = p;
+            if (!ctrlHintRect.IsEmpty) UpdateCtrlHint();   // Ctrl の案内をマウスについて動かす
             switch (drag)
             {
                 case DragMode.Select:
@@ -2352,7 +2482,8 @@ namespace ShotCopy
                 if (hh != hoverHint) { hoverHint = hh; Invalidate(HintArea); }
                 // 帯や秒数の一覧の上では線を消して、マウスの矢印を出す（ボタンを押しやすいように）
                 bool cross = hh < 0 && !hintRect.Contains(p) && !(timerListOpen && timerListRect.Contains(p));
-                Cursor want = hh >= 0 ? Cursors.Hand : cross ? NoCursor : Cursors.Cross;
+                bool grab = hh == 7 || (hh < 0 && hintRect.Contains(p));   // 帯の点々・ボタンのない所は、つかんで動かせる
+                Cursor want = grab ? Cursors.SizeAll : hh >= 0 ? Cursors.Hand : cross ? NoCursor : Cursors.Cross;
                 if (Cursor != want) Cursor = want;
                 UpdateCross(p, cross);
 
@@ -2392,6 +2523,13 @@ namespace ShotCopy
         {
             base.OnMouseUp(e);
             if (headerDrag) { headerDrag = false; Capture = false; return; }
+            if (bandDrag)
+            {
+                bandDrag = false; Capture = false;
+                Settings.SaveIfLoaded();   // 動かした場所を、次の撮影でも使う
+                Invalidate(HintArea);
+                return;
+            }
             if (e.Button != MouseButtons.Left) return;
             Point p = e.Location;
             DragMode d = drag;
@@ -2422,6 +2560,7 @@ namespace ShotCopy
                     r.Intersect(new Rectangle(0, 0, vs.Width, vs.Height));
                     sel = r;
                     editing = true;
+                    if (TryQuickCopy()) return;
                     HideCross();
                     RelayoutUi();
                     Invalidate();
@@ -3126,6 +3265,7 @@ namespace ShotCopy
         {
             base.OnKeyDown(e);
             if (textBox != null) return;
+            if (e.KeyCode == Keys.ControlKey) UpdateCtrlHint();
             if (e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) { ShiftChanged(); e.Handled = true; return; }
             if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.ControlKey && e.KeyCode != Keys.Menu) ClearEnterGuard();
             if (e.KeyCode == Keys.Escape) { EscapePressed(); e.Handled = true; return; }
@@ -3149,6 +3289,7 @@ namespace ShotCopy
                     Point cp = PointToClient(Cursor.Position);
                     SelectFullScreen(MonitorOf(new Rectangle(cp, new Size(1, 1))));
                     e.SuppressKeyPress = true;
+                    TryQuickCopy();
                 }
                 // 帯のボタンをキーでも：T タイマー ／ L 前回の範囲 ／ S つなげて撮る（マウスが使いにくい人のため）
                 else if (!PickOnly && !e.Control && !e.Alt)
@@ -3431,6 +3572,51 @@ namespace ShotCopy
 
         public bool Canceled;
         public bool SaveRequested;   // Ctrl+S：コピーに加えてファイルにも保存する
+
+        // すぐコピー：範囲・ウィンドウ・画面全体を選んだら、書き込みの画面を出さずにコピーして閉じる
+        public bool QuickCopied;     // すぐコピーで閉じたか（案内のボタンを「書き込む」にする）
+        bool quickAllowed = true;    // 書き直し・長い画像では使わない
+        bool WantQuick()
+        {
+            bool ctrl = (Control.ModifierKeys & Keys.Control) != 0;
+            return quickAllowed && !PickOnly && (Settings.QuickCopy != ctrl);   // Ctrl を押しながらなら、その1回だけ逆
+        }
+        // Ctrl を押している間、マウスのそばに「逆の動き」を小さく出す（範囲を選ぶ前・選んでいる間だけ）
+        Rectangle ctrlHintRect;
+        string CtrlHintText { get { return Settings.QuickCopy ? "Ctrl：書き込みの画面を出す" : "Ctrl：すぐコピーして閉じる"; } }
+        void UpdateCtrlHint()
+        {
+            Rectangle old = ctrlHintRect;
+            bool show = !editing && quickAllowed && !PickOnly && (Control.ModifierKeys & Keys.Control) != 0;
+            if (show)
+            {
+                Point m = PointToClient(Cursor.Position);
+                Size s = TextRenderer.MeasureText(CtrlHintText, uiFont);
+                int w = s.Width + Ui.S(18), h = s.Height + Ui.S(8);
+                int x = m.X + Ui.S(18), y = m.Y + Ui.S(20);
+                if (x + w > vs.Width) x = m.X - Ui.S(12) - w;
+                if (y + h > vs.Height) y = m.Y - Ui.S(14) - h;
+                ctrlHintRect = new Rectangle(x, y, w, h);
+            }
+            else ctrlHintRect = Rectangle.Empty;
+            if (old == ctrlHintRect) return;
+            RepaintNow(Rectangle.Inflate(old, 2, 2), Rectangle.Inflate(ctrlHintRect, 2, 2));
+        }
+        void DrawCtrlHint(Graphics g)
+        {
+            if (editing || ctrlHintRect.IsEmpty) return;
+            using (var b = new SolidBrush(Color.FromArgb(230, 40, 40, 40))) Ui.FillRound(g, b, ctrlHintRect, ctrlHintRect.Height / 2f);
+            TextRenderer.DrawText(g, CtrlHintText, uiFont, ctrlHintRect, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        }
+
+        // 選んだ直後に呼ぶ。すぐコピーするなら true
+        bool TryQuickCopy()
+        {
+            if (!editing || !WantQuick()) return false;
+            QuickCopied = true;
+            CopyAndClose();
+            return true;
+        }
         void Cancel()
         {
             Canceled = true;

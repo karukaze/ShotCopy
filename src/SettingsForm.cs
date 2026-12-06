@@ -283,6 +283,7 @@ namespace ShotCopy
             keyWindow = new ShortcutPicker(false), keyTimer = new ShortcutPicker(false), keyLast = new ShortcutPicker(false);
         readonly CheckBox autoStart = new CheckBox();
         readonly CheckBox autoSave = new CheckBox();
+        readonly CheckBox quickCopy = new CheckBox();
         readonly ComboBox toastBox = new ComboBox();
         readonly CheckBox timerCursor = new CheckBox();
         readonly PathBox folderLabel = new PathBox();
@@ -324,6 +325,11 @@ namespace ShotCopy
             AddHead(basic, ref row, "スクリーンショットを撮る");
             AddKeyRow(basic, ref row, "ショートカット", keySelect);
             AddNote(basic, ref row, "ノートパソコンで動かないときは、Fn キーも一緒に押します。\nトレイのアイコンのクリックでも撮れます。");
+            AddHead(basic, ref row, "範囲を選んだあと");
+            quickCopy.Text = "書き込みの画面を出さずに、すぐコピーする";
+            quickCopy.Checked = Settings.QuickCopy;
+            AddCheck(basic, ref row, quickCopy);
+            AddNote(basic, ref row, "書き込みたいときは、右下の案内の「書き込む」を押します。\nCtrl を押しながら選ぶと、その1回だけ逆の動きになります。");
             AddHead(basic, ref row, "起動");
             autoStart.Text = "パソコンを起動したら、ShotCopy も自動で起動する";
             autoStart.Checked = Settings.AutoStart;
@@ -660,6 +666,7 @@ namespace ShotCopy
             }
             Settings.SaveFolder = folder;
             Settings.AutoSave = autoSave.Checked;
+            Settings.QuickCopy = quickCopy.Checked;
             Settings.ToastSeconds = Math.Max(0, toastBox.SelectedIndex);
             Settings.TimerCursor = timerCursor.Checked;
             if (!Settings.Save())

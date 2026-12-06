@@ -71,6 +71,11 @@ namespace ShotCopy
         public static readonly int[] TimerChoices = { 3, 5, 10 };
         // コピーと同時にファイルにも保存する
         public static bool AutoSave = false;
+        // 範囲を選んだら、書き込みの画面を出さずにすぐコピーして閉じる（Ctrl を押しながらだと、その1回だけ逆になる）
+        public static bool QuickCopy = false;
+        // 範囲を選ぶ画面の帯を動かした場所（帯のまん中の、画面のまん中からの横のずれと、画面の上からの高さ）。動かしていなければ HintMoved = false
+        public static bool HintMoved = false;
+        public static Point HintOffset = Point.Empty;
         // 設定ファイルの形式の版（古い版の設定を読んだときに、新しい標準へ切り替えるため）
         const int SettingsVersion = 2;
 
@@ -123,6 +128,13 @@ namespace ShotCopy
                     else if (k == "hotkey.last") HotkeyLast = HotkeySpec.Parse(v, HotkeyLast);
                     else if (k == "timer.seconds") { int n; if (int.TryParse(v, out n)) TimerSeconds = NearestTimer(n); }
                     else if (k == "autosave") AutoSave = v == "1";
+                    else if (k == "quickcopy") QuickCopy = v == "1";
+                    else if (k == "hint.offset")
+                    {
+                        string[] xy = v.Split(',');
+                        int hx, hy;
+                        if (xy.Length == 2 && int.TryParse(xy[0], out hx) && int.TryParse(xy[1], out hy)) { HintOffset = new Point(hx, hy); HintMoved = true; }
+                    }
                     else if (k == "settings.version") { int n; if (int.TryParse(v, out n)) fileVersion = n; }
                     else if (k == "timer.cursor") TimerCursor = v == "1";
                     else if (k == "savefolder" && v.Length > 0) SaveFolder = v;
@@ -166,6 +178,8 @@ namespace ShotCopy
                     "timer.seconds=" + TimerSeconds,
                     "timer.cursor=" + (TimerCursor ? "1" : "0"),
                     "autosave=" + (AutoSave ? "1" : "0"),
+                    "quickcopy=" + (QuickCopy ? "1" : "0"),
+                    "hint.offset=" + (HintMoved ? HintOffset.X + "," + HintOffset.Y : ""),
                     "settings.version=" + SettingsVersion,
                     "savefolder=" + SaveFolder,
                     "toast.seconds=" + ToastSeconds,

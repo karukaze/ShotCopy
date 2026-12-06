@@ -204,15 +204,16 @@ namespace ShotCopy
                 Point where = ov.ResultScreenCenter;
                 bool saveNow = ov.SaveRequested || (result != null && Settings.AutoSave);   // 設定で「コピーと同時に保存」
                 string saveAs = ov.SaveAsPath;   // 「名前を付けて保存...」で選んだ場所
+                bool quick = ov.QuickCopied;     // すぐコピー：案内のボタンを「書き込む」にする
                 ov.Dispose();
                 if (captureDone != null) captureDone();
-                Deliver(result, where, saveNow, saveAs, prevWindow, CanReEdit, allDone, onResult);
+                Deliver(result, where, saveNow, saveAs, prevWindow, CanReEdit, allDone, onResult, quick);
             };
             ov.Show();
         }
 
         // できた画像をコピーして（必要なら保存して）、案内を出す。result が null なら何もしない
-        static void Deliver(Bitmap result, Point where, bool saveNow, string saveAs, IntPtr prevWindow, bool canReEdit, Action allDone, Action<Bitmap> onResult)
+        static void Deliver(Bitmap result, Point where, bool saveNow, string saveAs, IntPtr prevWindow, bool canReEdit, Action allDone, Action<Bitmap> onResult, bool quick = false)
         {
             if (result == null) { if (allDone != null) allDone(); return; }
             if (onResult != null) onResult(result);
@@ -231,7 +232,7 @@ namespace ShotCopy
                 if (allDone != null) allDone();
                 return;
             }
-            var toast = new ToastForm(result, ok, where, canReEdit);
+            var toast = new ToastForm(result, ok, where, canReEdit, quick);
             toast.ReEdit += delegate { if (ReEditRequested != null) ReEditRequested(); };
             toast.FormClosed += delegate { result.Dispose(); if (allDone != null) allDone(); };
             toast.Show();

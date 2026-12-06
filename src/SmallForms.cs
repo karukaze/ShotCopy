@@ -155,11 +155,15 @@ namespace ShotCopy
         Color Line { get { return dark ? Color.FromArgb(80, 80, 86) : Color.FromArgb(200, 200, 205); } }
         Color BtnHover { get { return dark ? Color.FromArgb(62, 62, 66) : Color.FromArgb(240, 240, 240); } }
 
-        public ToastForm(Bitmap img, bool copied, Point near, bool reEditable)
+        // quick：すぐコピーで撮った（「書き直す」を「書き込む」と出す）
+        readonly bool quick;
+
+        public ToastForm(Bitmap img, bool copied, Point near, bool reEditable, bool quickCopy = false)
         {
             source = img;
             ok = copied;
             canReEdit = reEditable && copied;
+            quick = quickCopy && canReEdit;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -185,9 +189,9 @@ namespace ShotCopy
             timer.Interval = Math.Max(1, Settings.ToastSeconds) * 1000;
             timer.Tick += delegate { timer.Stop(); Close(); };
             timer.Start();
-            // マウスを乗せている間は消えない
+            // マウスを乗せている間は消えない（外したら 1 秒で消える）
             MouseEnter += delegate { timer.Stop(); };
-            MouseLeave += delegate { hoverBtn = false; hoverRe = false; Invalidate(); timer.Interval = 2500; timer.Start(); };
+            MouseLeave += delegate { hoverBtn = false; hoverRe = false; Invalidate(); timer.Interval = 1000; timer.Start(); };
         }
 
         // 設定の保存先に PNG で保存
@@ -304,7 +308,7 @@ namespace ShotCopy
                 int rsz = Ui.S(15);
                 var rir = new Rectangle(reRect.Left + Ui.S(12), reRect.Top + (reRect.Height - rsz) / 2, rsz, rsz);
                 Icons.Tool(g, Tool.Pen, rir, SubInk, btnFont);
-                TextRenderer.DrawText(g, "書き直す", btnFont, new Rectangle(rir.Right + Ui.S(4), reRect.Top, reRect.Right - rir.Right - Ui.S(8), reRect.Height),
+                TextRenderer.DrawText(g, quick ? "書き込む" : "書き直す", btnFont, new Rectangle(rir.Right + Ui.S(4), reRect.Top, reRect.Right - rir.Right - Ui.S(8), reRect.Height),
                     Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             }
             // 右側のボタン：保存 → 保存後は「フォルダを開く」
