@@ -141,20 +141,22 @@ namespace ShotCopy
         static readonly HotkeySpec CtrlPrt = new HotkeySpec(2, Keys.PrintScreen), ShiftPrt = new HotkeySpec(4, Keys.PrintScreen);
         const int IdxCtrl = 0, IdxShift = 1, IdxOther = 2, IdxNone = 3;
         bool updating;
+        readonly HotkeySpec initial;   // 初期設定（「範囲を選んで撮る」は Ctrl+PrintScreen、ほかは「なし」）
         // 設定画面の一覧（▾）はすべてこの幅にそろえる
         public static int ListWidth { get { return Ui.S(215); } }
 
-        public ShortcutPicker(bool recommended)
+        public ShortcutPicker(bool primary)
         {
+            initial = primary ? CtrlPrt : HotkeySpec.None;
             AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; WrapContents = false; Margin = new Padding(0);
             list.DropDownStyle = ComboBoxStyle.DropDownList;
             // 一覧（▾）は文字の大きさが決まったあとで高くなる。そのとき入れ物の高さも合わせないと、
             // 一覧の下のふちが切れて見える（GitHub の Issue #1）
             list.SizeChanged += delegate { MinimumSize = new Size(0, list.Margin.Top + list.Height + list.Margin.Bottom); };
-            list.Items.Add("Ctrl+PrintScreen" + (recommended ? "（おすすめ）" : ""));
+            list.Items.Add("Ctrl+PrintScreen" + (primary ? "（初期設定）" : ""));
             list.Items.Add("Shift+PrintScreen");
             list.Items.Add("ほかのキーにする...");
-            list.Items.Add("なし");
+            list.Items.Add(primary ? "なし" : "なし（初期設定）");
             list.Width = ListWidth;
             list.Margin = new Padding(3, Ui.S(4), 3, 3);
             box.Width = Ui.S(165);
@@ -185,6 +187,8 @@ namespace ShotCopy
             box.Visible = i == IdxOther;
             updating = false;
         }
+
+        public void ResetToDefault() { SetValue(initial); }
     }
 
     // 保存先を見せる、角の丸い枠。長い場所は「\」の区切りで2行に分ける
@@ -291,7 +295,7 @@ namespace ShotCopy
         readonly Font headFont = new Font("Yu Gothic UI", 10.5f, FontStyle.Bold);
         readonly Font noteFont = new Font("Yu Gothic UI", 9.5f);
         readonly Font titleFont = new Font("Yu Gothic UI", 14f, FontStyle.Bold);
-        readonly ToolTip folderTip = new ToolTip();
+        readonly ToolTip tips = new ToolTip { InitialDelay = 200 };   // マウスを乗せたときの説明（早めに出す）
         Bitmap appImage;
 
         public SettingsForm(TrayContext owner)
@@ -328,8 +332,8 @@ namespace ShotCopy
             AddHead(basic, ref row, "範囲を選んだあと");
             quickCopy.Text = "書き込みの画面を出さずに、すぐコピーする";
             quickCopy.Checked = Settings.QuickCopy;
-            AddCheck(basic, ref row, quickCopy);
-            AddNote(basic, ref row, "書き込みたいときは、右下の案内の「書き込む」を押します。\nCtrl を押しながら選ぶと、その1回だけ逆の動きになります。");
+            AddCheck(basic, ref row, quickCopy, InitialText(Settings.DefaultQuickCopy));
+            AddNote(basic, ref row, "書き込みたいときは、右下の案内の「書き込む」か、\nトレイのメニューの「最後の画像を書き直す」を押します。\nCtrl を押しながら選ぶと、その1回だけ逆の動きになります。");
             AddHead(basic, ref row, "起動");
             autoStart.Text = "パソコンを起動したら、ShotCopy も自動で起動する";
             autoStart.Checked = Settings.AutoStart;
@@ -357,6 +361,7 @@ namespace ShotCopy
             };
             var reset = new RoundButton("標準に戻す");
             reset.Click += delegate { folder = Settings.DefaultSaveFolder; ShowFolder(); };
+            tips.SetToolTip(reset, "保存先だけを、初期設定（ピクチャ ＞ ShotCopy）に戻します");
             folderButtons.Controls.Add(change);
             folderButtons.Controls.Add(open);
             folderButtons.Controls.Add(reset);
@@ -365,13 +370,13 @@ namespace ShotCopy
             row++;
             autoSave.Text = "コピーと同時に保存する";
             autoSave.Checked = Settings.AutoSave;
-            AddCheck(save, ref row, autoSave);
+            AddCheck(save, ref row, autoSave, InitialText(Settings.DefaultAutoSave));
             AddHead(save, ref row, "コピーしたあとの案内");
             toastBox.Items.Add("なし（出さない）");
-            for (int s = 1; s <= 10; s++) toastBox.Items.Add(s + "秒");
+            for (int s = 1; s <= 10; s++) toastBox.Items.Add(s + "秒" + (s == Settings.DefaultToastSeconds ? "（初期設定）" : ""));
             toastBox.SelectedIndex = Math.Max(0, Math.Min(10, Settings.ToastSeconds));
             AddListRow(save, ref row, "表示する時間", toastBox);
-            AddNote(save, ref row, "「なし」でも、トレイのメニューの「最後の画像を保存」から保存できます。");
+            AddNote(save, ref row, "「なし」でも、トレイのメニューの「最後の画像を保存」「最後の画像を書き直す」が使えます。");
 
             // --- 撮り方：タイマーと、撮り方ごとのショートカット ---
             var how = NewPage();
@@ -379,8 +384,8 @@ namespace ShotCopy
             AddHead(how, ref row, "タイマーで撮る");
             timerCursor.Text = "マウスの矢印も写す";
             timerCursor.Checked = Settings.TimerCursor;
-            AddCheck(how, ref row, timerCursor);
-            AddNote(how, ref row, "秒数は、撮るときの「タイマー ▾」で選びます（次回も同じ秒数になります）。");
+            AddCheck(how, ref row, timerCursor, InitialText(Settings.DefaultTimerCursor));
+            AddNote(how, ref row, "秒数は、範囲を選ぶ画面の上の、時計の横の ▾ で選びます（次回も同じ秒数になります。初期設定は" + Settings.DefaultTimerSeconds + "秒）。");
             AddHead(how, ref row, "撮り方ごとのショートカット（必要なときだけ）");
             AddKeyRow(how, ref row, "画面全体を撮る", keyFull);
             AddKeyRow(how, ref row, "いま使っているウィンドウを撮る", keyWindow);
@@ -430,21 +435,33 @@ namespace ShotCopy
             host.Margin = new Padding(0);
             foreach (var page in pages) host.Controls.Add(page);
 
-            // --- 下：ボタン ---
+            // --- 下：左に「初期設定に戻す」、右に「保存」「キャンセル」 ---
+            var bottom = new TableLayoutPanel();
+            bottom.AutoSize = true; bottom.ColumnCount = 2; bottom.Dock = DockStyle.Fill;
+            bottom.Margin = new Padding(0, Ui.S(18), 0, 0);
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var defaults = new RoundButton("初期設定に戻す");
+            defaults.Anchor = AnchorStyles.Left;
+            defaults.Margin = new Padding(0, 3, 3, 3);
+            defaults.Click += delegate { ResetToDefaults(); };
+            tips.SetToolTip(defaults, "自動起動のほかを、初期設定に戻します。「保存」で決まります。");
             var buttons = new FlowLayoutPanel();
             buttons.AutoSize = true; buttons.WrapContents = false; buttons.Anchor = AnchorStyles.Right;
-            buttons.Margin = new Padding(0, Ui.S(18), 0, 0);
+            buttons.Margin = new Padding(0);
             var okBtn = new RoundButton("保存"); okBtn.Primary = true;
             var cancel = new RoundButton("キャンセル");
             okBtn.Click += delegate { SaveAndClose(); };
             cancel.Click += delegate { Close(); };
             buttons.Controls.Add(okBtn);
             buttons.Controls.Add(cancel);
+            bottom.Controls.Add(defaults, 0, 0);
+            bottom.Controls.Add(buttons, 1, 0);
 
             t.Controls.Add(strip, 0, 0);
             t.Controls.Add(line, 0, 1);
             t.Controls.Add(host, 0, 2);
-            t.Controls.Add(buttons, 0, 3);
+            t.Controls.Add(bottom, 0, 3);
             Controls.Add(t);
             CancelButton = cancel;
             Shown += delegate { okBtn.Focus(); };
@@ -547,13 +564,44 @@ namespace ShotCopy
             row++;
         }
 
-        void AddCheck(TableLayoutPanel t, ref int row, CheckBox box)
+        // initial があれば、チェックの右に灰色の小さな字で初期設定（「初期設定はオフ」など）を並べる
+        void AddCheck(TableLayoutPanel t, ref int row, CheckBox box, string initial = null)
         {
             box.AutoSize = true;
             box.Margin = new Padding(3, Ui.S(6), 3, 0);
-            t.Controls.Add(box, 0, row);
-            t.SetColumnSpan(box, 3);
+            Control item = box;
+            if (initial != null)
+            {
+                var line = new FlowLayoutPanel();
+                line.AutoSize = true; line.WrapContents = false; line.Margin = new Padding(0);
+                var l = new Label();
+                l.Text = initial; l.AutoSize = true; l.Font = noteFont;
+                l.ForeColor = Color.FromArgb(105, 105, 105);   // 説明文より少し薄く。白い背景でも読める濃さ
+                l.Anchor = AnchorStyles.Left;
+                l.Margin = new Padding(Ui.S(8), Ui.S(6), 3, 0);
+                line.Controls.Add(box);
+                line.Controls.Add(l);
+                item = line;
+            }
+            t.Controls.Add(item, 0, row);
+            t.SetColumnSpan(item, 3);
             row++;
+        }
+
+        static string InitialText(bool on) { return on ? "初期設定はオン" : "初期設定はオフ"; }
+
+        bool resetHidden;   // 「初期設定に戻す」を押した（「保存」のとき、画面に出ていない値も戻す）
+
+        // 画面の中の値を初期設定にする。決まるのは「保存」を押したとき（「キャンセル」なら今の設定のまま）
+        void ResetToDefaults()
+        {
+            keySelect.ResetToDefault(); keyFull.ResetToDefault(); keyWindow.ResetToDefault(); keyTimer.ResetToDefault(); keyLast.ResetToDefault();
+            folder = Settings.DefaultSaveFolder; ShowFolder();
+            autoSave.Checked = Settings.DefaultAutoSave;
+            quickCopy.Checked = Settings.DefaultQuickCopy;
+            toastBox.SelectedIndex = Settings.DefaultToastSeconds;
+            timerCursor.Checked = Settings.DefaultTimerCursor;
+            resetHidden = true;
         }
 
         void AddListRow(TableLayoutPanel t, ref int row, string label, ComboBox list)
@@ -601,7 +649,7 @@ namespace ShotCopy
         void ShowFolder()
         {
             folderLabel.Text = folder;
-            folderTip.SetToolTip(folderLabel, folder);
+            tips.SetToolTip(folderLabel, folder);
         }
 
         void PickFolder()
@@ -669,6 +717,7 @@ namespace ShotCopy
             Settings.QuickCopy = quickCopy.Checked;
             Settings.ToastSeconds = Math.Max(0, toastBox.SelectedIndex);
             Settings.TimerCursor = timerCursor.Checked;
+            if (resetHidden) Settings.ResetHiddenToDefaults();
             if (!Settings.Save())
                 MessageBox.Show(this, "設定をファイルに保存できませんでした。\n" +
                     "いまの設定は ShotCopy を終了するまで使えますが、次に起動したときは前の設定に戻ります。\n\n" +
@@ -685,7 +734,7 @@ namespace ShotCopy
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { headFont.Dispose(); noteFont.Dispose(); titleFont.Dispose(); folderTip.Dispose(); if (appImage != null) appImage.Dispose(); }
+            if (disposing) { headFont.Dispose(); noteFont.Dispose(); titleFont.Dispose(); tips.Dispose(); if (appImage != null) appImage.Dispose(); }
             base.Dispose(disposing);
         }
     }

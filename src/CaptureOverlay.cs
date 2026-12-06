@@ -830,7 +830,7 @@ namespace ShotCopy
             Close();
         }
 
-        // 案内の帯の「タイマー ○秒」ボタンと、秒数を選ぶ ▾（押すと 1・2・3・5・10 秒の一覧）、右端の「× やめる」（Esc と同じ）
+        // 案内の帯の時計と秒数のボタンと、秒数を選ぶ ▾（押すと Settings.TimerChoices の秒数の一覧）、右端の「× やめる」（Esc と同じ）
         Rectangle timerBtnRect, timerDropRect, timerListRect, closeBtnRect;
         Rectangle scrollBtnRect;       // 「つなげて撮る」：押すと、この画面のまま、つなげたい部分を選ぶ状態になる
         const string ScrollBtnText = "つなげて撮る";

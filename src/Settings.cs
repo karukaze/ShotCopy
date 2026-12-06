@@ -65,14 +65,23 @@ namespace ShotCopy
         public static HotkeySpec HotkeyWindow = HotkeySpec.None;
         public static HotkeySpec HotkeyTimer = HotkeySpec.None;
         public static HotkeySpec HotkeyLast = HotkeySpec.None;    // 前回と同じ範囲で撮る
-        // タイマー撮影：待つ秒数（1〜10）と、マウスポインターも写すか
-        public static int TimerSeconds = 5;
-        public static bool TimerCursor = true;
+        // 初期設定（初めて使うときの値。設定画面の「初期設定に戻す」でもこの値にする）
+        public const int DefaultTimerSeconds = 5;
+        public const bool DefaultTimerCursor = true;
+        public const bool DefaultAutoSave = false;
+        public const bool DefaultQuickCopy = false;
+        public const int DefaultToastSeconds = 4;
+        public const int DefaultColor = 0;
+        public const int DefaultSize = 1;
+
+        // タイマー撮影：待つ秒数（TimerChoices のどれか）と、マウスポインターも写すか
+        public static int TimerSeconds = DefaultTimerSeconds;
+        public static bool TimerCursor = DefaultTimerCursor;
         public static readonly int[] TimerChoices = { 3, 5, 10 };
         // コピーと同時にファイルにも保存する
-        public static bool AutoSave = false;
+        public static bool AutoSave = DefaultAutoSave;
         // 範囲を選んだら、書き込みの画面を出さずにすぐコピーして閉じる（Ctrl を押しながらだと、その1回だけ逆になる）
-        public static bool QuickCopy = false;
+        public static bool QuickCopy = DefaultQuickCopy;
         // 範囲を選ぶ画面の帯を動かした場所（帯のまん中の、画面のまん中からの横のずれと、画面の上からの高さ）。動かしていなければ HintMoved = false
         public static bool HintMoved = false;
         public static Point HintOffset = Point.Empty;
@@ -88,10 +97,21 @@ namespace ShotCopy
         }
         public static string SaveFolder = DefaultSaveFolder;
         // コピー後の案内を出す秒数（0 = 出さない、1〜10）
-        public static int ToastSeconds = 4;
+        public static int ToastSeconds = DefaultToastSeconds;
         // 書き込みメニュー（色ボタン）で最後に選んだ色（パレットの番号）と太さ・大きさの段階
-        public static int LastColor = 0;
-        public static int LastSize = 1;
+        public static int LastColor = DefaultColor;
+        public static int LastSize = DefaultSize;
+
+        // 設定画面に出ていない値を初期設定に戻す（「初期設定に戻す」のあと「保存」したとき）。
+        // 画面に出ている値は設定画面の側で戻す。自動起動は戻さない（オフに戻ると次の起動から撮れなくなり、戻したせいだと気づきにくいため）
+        public static void ResetHiddenToDefaults()
+        {
+            TimerSeconds = DefaultTimerSeconds;
+            LastColor = DefaultColor;
+            LastSize = DefaultSize;
+            HintMoved = false;
+            HintOffset = Point.Empty;
+        }
         static bool loaded;   // 設定ファイルを読んだあとだけ保存する（読む前の初期値で上書きしないため）
 
         public static void SaveIfLoaded() { if (loaded) Save(); }
@@ -153,7 +173,7 @@ namespace ShotCopy
                 HotkeyTimer = FixPlainPrintScreen(HotkeyTimer);
                 HotkeyLast = FixPlainPrintScreen(HotkeyLast);
                 // 古い版の設定：タイマーは新しい標準（5 秒・ポインターも写す）に切り替える
-                if (fileVersion < 2) { TimerSeconds = 5; TimerCursor = true; }
+                if (fileVersion < 2) { TimerSeconds = DefaultTimerSeconds; TimerCursor = DefaultTimerCursor; }
             }
             catch { }
         }
