@@ -407,7 +407,7 @@ namespace ShotCopy
 
     static class AppIcon
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
         public const string Author = "karukaze";
         public const string RepoUrl = "https://github.com/karukaze/ShotCopy";
         public const string ReleasesUrl = RepoUrl + "/releases";

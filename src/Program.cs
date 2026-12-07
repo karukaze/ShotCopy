@@ -24,8 +24,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyDescription("Screenshot, annotate and copy")]
 [assembly: System.Reflection.AssemblyCompany("karukaze")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 karukaze. MIT License.")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
 
 namespace ShotCopy
 {
