@@ -836,7 +836,16 @@ namespace ShotCopy
         const string ScrollBtnText = "つなげて撮る";
         Rectangle[] timerListRects = new Rectangle[0];
         bool timerListOpen;
-        int hoverHint = -1;            // 0=画面全体 1=タイマー 2=▾ 3=やめる 4=つなげて撮る 5=前回の範囲 6=すぐコピー 10+i=一覧の項目
+        int hoverHint = -1;            // 0=画面全体 1=タイマー 2=▾ 3=やめる 4=つなげて撮る 5=前回の範囲 6=すぐコピー 7=点々 8=設定 10+i=一覧の項目
+
+        // 帯の「⚙」（やめるの左）：撮るのをやめて、設定画面を開く（閉じたあと ShotFlow がトレイに頼む）。歯車だけで、名前はマウスを乗せたときに出す
+        Rectangle gearBtnRect;
+        public bool SettingsRequest;
+        void RequestSettings()
+        {
+            SettingsRequest = true;
+            Cancel();
+        }
 
         // 帯の「つなげて撮る」：書き込みには進まず、選んだ部分をつなげて撮る（閉じたあと ShotFlow が続ける）
         bool pickFromBar;   // 帯のボタンから「つなげて撮る」にした（Esc でふつうの範囲選びに戻れる）
@@ -936,11 +945,12 @@ namespace ShotCopy
             int timerW = BarButtonWidth(BarIcon, TimerLabel(10), "T"), dropW = Ui.S(28);
             int closeW = BarButtonWidth(CloseIcon, CloseText, "");
             int scrollW = BarButtonWidth(BarIcon, ScrollBtnText, "S");
+            int gearW = btnH;   // 歯車だけの、ほぼ正方形のボタン
             // 「前回の範囲」は、前に撮った範囲があるときだけ出す
             bool hasLast = !LastArea.IsEmpty && !imageMode;
             int sameW = hasLast ? BarButtonWidth(BarIcon, SameBtnText, "L") : 0;
             // 帯には押せるものだけ：左端の「すぐコピー」のチェックと、ボタン（説明の文字は帯の下に出す）
-            int w = Ui.S(8) + (chkW > 0 ? chkW + Ui.S(8) : 0) + btnW + Ui.S(8) + (hasLast ? sameW + Ui.S(8) : 0) + timerW + dropW + Ui.S(8) + scrollW + Ui.S(8) + closeW + Ui.S(8), h = btnH + Ui.S(16);
+            int w = Ui.S(8) + (chkW > 0 ? chkW + Ui.S(8) : 0) + btnW + Ui.S(8) + (hasLast ? sameW + Ui.S(8) : 0) + timerW + dropW + Ui.S(8) + scrollW + Ui.S(8) + gearW + Ui.S(8) + closeW + Ui.S(8), h = btnH + Ui.S(16);
             if (PickOnly) w = pad + ts.Width + Ui.S(14) + closeW + Ui.S(8);   // つなげて撮る：案内と「やめる」だけ
             w += BandGripW;   // 左端のつかむ所（書き込みの画面の道具の並びと同じ点々）
             hintRect = new Rectangle(startMon.Left + (startMon.Width - w) / 2, startMon.Top + Ui.S(28), w, h);
@@ -958,12 +968,13 @@ namespace ShotCopy
             closeBtnRect = new Rectangle(hintRect.Right - Ui.S(8) - closeW, by, closeW, btnH);
             if (PickOnly)
             {
-                fullBtnRect = timerBtnRect = timerDropRect = timerListRect = scrollBtnRect = sameBtnRect = Rectangle.Empty;
+                fullBtnRect = timerBtnRect = timerDropRect = timerListRect = scrollBtnRect = sameBtnRect = gearBtnRect = Rectangle.Empty;
                 fullBtnRect.X = closeBtnRect.Left - Ui.S(14);   // 案内の文字の右端（DrawHint が使う）
                 timerListRects = new Rectangle[0];
                 return;
             }
-            scrollBtnRect = new Rectangle(closeBtnRect.Left - Ui.S(8) - scrollW, by, scrollW, btnH);
+            gearBtnRect = new Rectangle(closeBtnRect.Left - Ui.S(8) - gearW, by, gearW, btnH);
+            scrollBtnRect = new Rectangle(gearBtnRect.Left - Ui.S(8) - scrollW, by, scrollW, btnH);
             timerDropRect = new Rectangle(scrollBtnRect.Left - Ui.S(8) - dropW, by, dropW, btnH);
             timerBtnRect = new Rectangle(timerDropRect.Left - timerW, by, timerW, btnH);
             sameBtnRect = hasLast ? new Rectangle(timerBtnRect.Left - Ui.S(8) - sameW, by, sameW, btnH) : Rectangle.Empty;
@@ -1002,6 +1013,7 @@ namespace ShotCopy
                 case 5: return "前回と同じ範囲で撮る（L）";
                 case 6: return "選んだらすぐコピーして閉じる（書き込みの画面を出さない）";
                 case 7: return "ドラッグで帯を移動";
+                case 8: return "設定（撮るのをやめて開きます）";
             }
             return null;
         }
@@ -1010,11 +1022,11 @@ namespace ShotCopy
         {
             get
             {
-                if (editing || timerListOpen || bandDrag || hoverHint < 0 || hoverHint > 7) return Rectangle.Empty;
+                if (editing || timerListOpen || bandDrag || hoverHint < 0 || hoverHint > 8) return Rectangle.Empty;
                 string s = HintTipText(hoverHint);
                 Rectangle btn = hoverHint == 0 ? fullBtnRect : hoverHint == 1 ? timerBtnRect : hoverHint == 2 ? timerDropRect
                               : hoverHint == 3 ? closeBtnRect : hoverHint == 4 ? scrollBtnRect : hoverHint == 6 ? quickChkRect
-                              : hoverHint == 7 ? bandGripRect : sameBtnRect;
+                              : hoverHint == 7 ? bandGripRect : hoverHint == 8 ? gearBtnRect : sameBtnRect;
                 if (s == null || btn.IsEmpty) return Rectangle.Empty;
                 string key, name = Ui.SplitKey(s, out key);
                 int w = Ui.NameKeyWidth(name, uiFont, key) + Ui.S(20), h = TextRenderer.MeasureText(s, uiFont).Height + Ui.S(10);
@@ -1034,6 +1046,7 @@ namespace ShotCopy
             if (closeBtnRect.Contains(p)) return 3;
             if (scrollBtnRect.Contains(p)) return 4;
             if (sameBtnRect.Contains(p)) return 5;
+            if (gearBtnRect.Contains(p)) return 8;
             return -1;
         }
 
@@ -1792,6 +1805,11 @@ namespace ShotCopy
             using (var b = new SolidBrush(hoverHint == 4 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, scrollBtnRect, Ui.S(8));
             DrawBarContent(g, scrollBtnRect, BarIcon, delegate(Rectangle ir) { Icons.Scroll(g, ir, Color.White); }, ScrollBtnText, "S", Ui.KeyOnDark);
 
+            // 設定（歯車だけ）
+            using (var b = new SolidBrush(hoverHint == 8 ? Color.FromArgb(95, 95, 102) : Color.FromArgb(70, 70, 76))) Ui.FillRound(g, b, gearBtnRect, Ui.S(8));
+            int gs = Ui.S(BarIcon);
+            Icons.Gear(g, new Rectangle(gearBtnRect.Left + (gearBtnRect.Width - gs) / 2, gearBtnRect.Top + (gearBtnRect.Height - gs) / 2, gs, gs), Color.White);
+
             DrawCloseButton(g);
 
             // タイマーで撮ったときの案内（帯のすぐ下に、青い小さな札で）
@@ -2236,6 +2254,7 @@ namespace ShotCopy
                     return;
                 }
                 if (hh == 3) { Cancel(); return; }
+                if (hh == 8) { RequestSettings(); return; }
                 if (hh == 4) { EnterPick(); return; }
                 if (hh == 5) { SelectLastArea(); return; }
                 if (hh == 1) { RequestTimer(Settings.TimerSeconds, false); return; }

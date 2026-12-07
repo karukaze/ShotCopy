@@ -157,6 +157,9 @@ namespace ShotCopy
         public static event Action ReEditRequested;
         public static bool CanReEdit { get { return ReEditRequested != null && LastSession.Available; } }
 
+        // 範囲を選ぶ画面の帯の「⚙」：トレイ側でこれを受けて設定画面を開く
+        public static event Action SettingsRequested;
+
         // 最後の画像を、書き込みを直せる状態で開き直す
         public static void BeginReEdit(Action captureDone, Action allDone, Action<Bitmap> onResult)
         {
@@ -198,6 +201,15 @@ namespace ShotCopy
                     int sec = ov.TimerRequest;
                     ov.Dispose();
                     BeginTimer(sec, captureDone, allDone, onResult);
+                    return;
+                }
+                // 撮影画面の「⚙」：撮るのをやめて、設定画面を開く
+                if (ov.SettingsRequest)
+                {
+                    ov.Dispose();
+                    if (captureDone != null) captureDone();
+                    if (allDone != null) allDone();
+                    if (SettingsRequested != null) SettingsRequested();
                     return;
                 }
                 Bitmap result = ov.Result;

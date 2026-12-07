@@ -85,17 +85,23 @@ namespace ShotCopy
         // 歯車（設定）
         public static void Gear(Graphics g, Rectangle r, Color c)
         {
+            // 6つの台形の歯を、角を丸くしたひと続きの線で描く（小さくても歯車と分かるように、歯を大きめに）
             using (var p = MakePen(c, r, 1.9f))
             {
+                p.LineJoin = LineJoin.Round;
                 var cpt = P(r, 12, 12);
-                float ro = r.Width * 8.5f / 24f, ri = r.Width * 6f / 24f, rc = r.Width * 2.6f / 24f;
-                for (int i = 0; i < 8; i++)
+                double ro = r.Width * 9.8 / 24, rb = r.Width * 7.0 / 24;
+                float rc = r.Width * 3.0f / 24f;
+                const int n = 6;
+                var pts = new PointF[n * 4];
+                for (int i = 0; i < n; i++)
                 {
-                    double a = i * Math.PI / 4;
-                    g.DrawLine(p, (float)(cpt.X + Math.Cos(a) * ri), (float)(cpt.Y + Math.Sin(a) * ri),
-                                  (float)(cpt.X + Math.Cos(a) * ro), (float)(cpt.Y + Math.Sin(a) * ro));
+                    double a = i * 2 * Math.PI / n, hw = 0.45 * Math.PI / n, bw = hw * 1.5;
+                    double[] rad = { rb, ro, ro, rb }, ang = { a - bw, a - hw, a + hw, a + bw };
+                    for (int j = 0; j < 4; j++)
+                        pts[i * 4 + j] = new PointF((float)(cpt.X + Math.Cos(ang[j]) * rad[j]), (float)(cpt.Y + Math.Sin(ang[j]) * rad[j]));
                 }
-                g.DrawEllipse(p, cpt.X - ri, cpt.Y - ri, ri * 2, ri * 2);
+                g.DrawPolygon(p, pts);
                 g.DrawEllipse(p, cpt.X - rc, cpt.Y - rc, rc * 2, rc * 2);
             }
         }

@@ -147,6 +147,7 @@ namespace ShotCopy
             icon.Visible = true;
 
             ShotFlow.ReEditRequested += StartReEdit;
+            ShotFlow.SettingsRequested += ShowSettings;
             hotkey = new HotkeyWindow();
             hotkey.Pressed += delegate(CaptureMode m)
             {
